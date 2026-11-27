@@ -6,12 +6,13 @@
   "description": "TJCanvas — 同济 Canvas 客户端（桌面 Web + Android App）",
   "scripts": {
     "dev": "concurrently -n server,web -c blue,magenta \"node server/index.js\" \"vite\"",
-    "build": "vite build",
+    "build": "node scripts/clean.mjs dist && vite build",
     "start": "node server/index.js",
-    "preview": "vite build && node server/index.js",
-    "android:sync": "vite build && cap sync android",
-    "android:apk": "vite build && cap sync android && cd android && gradlew.bat assembleDebug",
-    "android:open": "cap open android"
+    "preview": "npm run build && node server/index.js",
+    "android:sync": "npm run build && node scripts/clean.mjs android/app/src/main/assets/public && cap sync android",
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",
+    "android:open": "cap open android",
+    "android:release": "npm run android:sync && cd android && gradlew.bat assembleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.4",

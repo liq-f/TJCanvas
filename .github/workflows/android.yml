@@ -34,7 +34,9 @@ jobs:
         run: npm run build
 
       - name: Sync Capacitor
-        run: npx cap sync android
+        run: |
+          node scripts/clean.mjs android/app/src/main/assets/public
+          npx cap sync android
 
       - name: Grant gradlew permission
         run: chmod +x android/gradlew
