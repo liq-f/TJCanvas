@@ -2528,6 +2528,25 @@ a {
     font-size: 23px;
   }
 
+  /* 十四根柱子挤在手机上：只留隔天的日期标签，避免溢出裁切 */
+  .load-bars {
+    gap: 3px;
+  }
+
+  .load-x {
+    font-size: 8.5px;
+    letter-spacing: -0.02em;
+  }
+
+  .load-col:nth-child(even) .load-x {
+    visibility: hidden;
+  }
+
+  .load-n {
+    font-size: 9px;
+    top: -13px;
+  }
+
   .card {
     padding: 16px;
     border-radius: 14px;
