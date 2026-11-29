@@ -12,13 +12,19 @@ import {
 import type { Dashboard } from '../lib/api';
 import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
+import { tjAuth } from '../lib/tjAuth';
 import { fmtDay, fmtTime } from '../lib/format';
 
-/** App 内用系统浏览器打开（WebView 里无法完成统一身份认证） */
-async function openExternal(target: string) {
+/**
+ * App 内直接用自带的 WebView 打开（WebShellActivity）。
+ * 它与登录用的隐藏 WebView 共用 CookieManager，所以打开时已经带着
+ * look / canvas / 1.tongji 的会话，不用再输一次密码；
+ * 会话过期落到 IAM 时，原生侧会用保险箱里的凭据自动填表。
+ * 桌面端没有原生插件，退回新标签页。
+ */
+async function openReplay(target: string) {
   if (isNative()) {
-    const { Browser } = await import('@capacitor/browser');
-    await Browser.open({ url: target, presentationStyle: 'fullscreen' });
+    await tjAuth.openWeb({ url: target, title: '录课回看' });
     return;
   }
   window.open(target, '_blank', 'noopener');
@@ -87,9 +93,9 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
           <button
             className="btn btn-sm"
             data-variant="ghost"
-            onClick={() => void openExternal(url)}
+            onClick={() => void openReplay(url)}
           >
-            <ExternalLink size={13} /> 浏览器打开
+            <ExternalLink size={13} /> 打开播放器
           </button>
         </div>
       </div>
@@ -101,17 +107,18 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
               <div className="native-launch-icon">
                 <MonitorPlay size={26} />
               </div>
-              <h3>在系统浏览器里看录播</h3>
+              <h3>在 App 里直接看录播</h3>
               <p>
-                录课回看需要同济统一身份认证，App 内嵌窗口无法完成登录。
-                点下方按钮会用手机浏览器打开 look.tongji.edu.cn，登录一次后即可观看。
+                点下方按钮会在 App 内打开 look.tongji.edu.cn。
+                你已经在 App 里登录过统一身份认证，播放器会直接带着会话进入，
+                不需要再输一次密码；会话过期时会自动用保存的学号密码重新登录。
               </p>
               <button
                 className="btn"
                 data-variant="primary"
-                onClick={() => void openExternal(url)}
+                onClick={() => void openReplay(url)}
               >
-                <ExternalLink size={14} /> 打开录课平台
+                <MonitorPlay size={14} /> 打开录课平台
               </button>
               <div className="native-launch-url">{url}</div>
             </div>
@@ -160,9 +167,13 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
                   Cookie，用「浏览器打开」更稳妥。
                 </p>
                 <div className="frame-tip-actions">
-                  <a className="btn btn-sm" data-variant="primary" href={url} target="_blank" rel="noreferrer">
-                    <ExternalLink size={12} /> 浏览器打开
-                  </a>
+                  <button
+                    className="btn btn-sm"
+                    data-variant="primary"
+                    onClick={() => void openReplay(url)}
+                  >
+                    <ExternalLink size={12} /> 打开播放器
+                  </button>
                   <button className="btn btn-sm" data-variant="ghost" onClick={reload}>
                     <RefreshCw size={12} /> 重试
                   </button>
@@ -195,8 +206,8 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
                 lineHeight: 1.85,
               }}
             >
-              <li>若窗口提示未登录，请先在浏览器登录一次</li>
-              <li>平台禁止被外部站点嵌入，可点右上角「浏览器打开」</li>
+              <li>App 内会带着你已登录的会话直接进入，通常不用再输密码</li>
+              <li>若窗口提示未登录，会自动用保存的学号密码登录一次</li>
               <li>视频清晰度取决于教师端录制设置</li>
             </ul>
           </div>

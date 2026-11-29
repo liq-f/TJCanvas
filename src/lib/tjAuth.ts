@@ -25,6 +25,12 @@ export interface TjAuthPlugin {
   /** 读缓存的教务处令牌（不发起网络请求） */
   jwToken(): Promise<{ token: string; cached: boolean }>;
   clearJwToken(): Promise<{ ok: boolean }>;
+  /**
+   * 在 App 内用 WebView 打开同济页面（录课回看等）。
+   * 与隐藏登录 WebView 共用 CookieManager，打开时已带着 SSO 会话，
+   * 会话过期会自动用保险箱凭据重新登录。
+   */
+  openWeb(o: { url: string; title?: string }): Promise<{ opened: boolean }>;
 }
 
 const TjAuth = registerPlugin<TjAuthPlugin>('TjAuth');

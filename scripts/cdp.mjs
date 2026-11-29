@@ -20,8 +20,11 @@ export async function connect(url) {
   });
   return { send, close: () => ws.close() };
 }
-export async function pageTarget(port = 9222) {
+// 一次能列出多个 page target：App 自己的 https://localhost，以及录课平台的 WebShellActivity。
+// 默认挑 App 主页面，否则会连到录课窗口上。
+export async function pageTarget(port = 9222, match = /localhost/) {
   const r = await fetch(`http://127.0.0.1:${port}/json/list`);
   const list = await r.json();
-  return list.find(t => t.type === 'page');
+  const pages = list.filter((t) => t.type === 'page');
+  return pages.find((t) => match.test(t.url || '')) || pages[0];
 }

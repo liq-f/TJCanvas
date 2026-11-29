@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { getConfig, publicConfig, saveConfig } from './store.js';
 import { startCookieLogin, getLoginState, loginWithToken, logout } from './login.js';
 import { buildDashboard, computeStats } from './aggregate.js';
-import { api, cacheClear } from './canvas.js';
+import { api, cacheClear, authHeaders } from './canvas.js';
 import { jw, jwStatus, clearJwSession, fromSemester, fromWeekly } from './jw.js';
 import { startJwLogin, getJwLoginState } from './login.js';
 
@@ -192,6 +192,40 @@ app.post('/api/settings', (req, res) => {
   const cfg = saveConfig({ settings: patch });
   res.json({ ok: true, settings: cfg.settings });
 });
+
+/* --------------------------- 资源代理（图片/附件） --------------------------- */
+
+/**
+ * Canvas 的作业正文里常常只有一张截图或一个 PDF 附件，这些地址都需要带登录态。
+ * App 内 WebView 有 Cookie，能直接加载；桌面端只有访问令牌，<img> 请求带不上
+ * Authorization，所以统一走这个代理。
+ */
+app.get(
+  '/api/proxy',
+  wrap(async (req, res) => {
+    const raw = String(req.query.url || '');
+    if (!raw) return res.status(400).json({ error: '缺少 url' });
+    let u;
+    try {
+      u = new URL(raw);
+    } catch {
+      return res.status(400).json({ error: 'url 不合法' });
+    }
+    if (!/(^|\.)tongji\.edu\.cn$/.test(u.hostname)) {
+      return res.status(403).json({ error: '只代理同济域名' });
+    }
+    const r = await fetch(u.toString(), {
+      headers: { Accept: '*/*', 'User-Agent': 'TJCanvas/0.1 (+local desktop client)', ...authHeaders() },
+      redirect: 'follow',
+    });
+    if (!r.ok) return res.status(r.status).json({ error: `上游返回 ${r.status}` });
+    const type = r.headers.get('content-type') || 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.end(buf);
+  })
+);
 
 /* --------------------------- replay (录课) --------------------------- */
 

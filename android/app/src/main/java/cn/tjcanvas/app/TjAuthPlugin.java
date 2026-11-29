@@ -1,12 +1,10 @@
 package cn.tjcanvas.app;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -20,14 +18,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.security.KeyStore;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * 同济统一身份认证登录 + 本地凭据保险箱。
@@ -61,8 +53,6 @@ public class TjAuthPlugin extends Plugin {
             "https://1.tongji.edu.cn/",
     };
 
-    private static final String PREFS = "tjcanvas_secure";
-    private static final String K_ALIAS = "tjcanvas_cred_key";
     private static final String K_BLOB = "cred_blob";
     private static final String K_JW_TOKEN = "jw_token";
 
@@ -77,47 +67,18 @@ public class TjAuthPlugin extends Plugin {
                     + "}catch(e){return '';}})()";
 
     /* ------------------------------ 凭据保险箱 ------------------------------ */
-
-    private SecretKey key() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        if (ks.containsAlias(K_ALIAS)) {
-            return ((KeyStore.SecretKeyEntry) ks.getEntry(K_ALIAS, null)).getSecretKey();
-        }
-        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        kg.init(new KeyGenParameterSpec.Builder(
-                K_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build());
-        return kg.generateKey();
-    }
+    // 实现在 CredVault（静态类），WebShellActivity 自动填表也用同一份凭据。
 
     private SharedPreferences prefs() {
-        return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return CredVault.prefs(getContext());
     }
 
     private String seal(String plain) throws Exception {
-        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, key());
-        byte[] iv = c.getIV();
-        byte[] ct = c.doFinal(plain.getBytes("UTF-8"));
-        byte[] out = new byte[iv.length + ct.length];
-        System.arraycopy(iv, 0, out, 0, iv.length);
-        System.arraycopy(ct, 0, out, iv.length, ct.length);
-        return Base64.encodeToString(out, Base64.NO_WRAP);
+        return CredVault.seal(getContext(), plain);
     }
 
     private String open(String blob) throws Exception {
-        byte[] all = Base64.decode(blob, Base64.NO_WRAP);
-        byte[] iv = new byte[12];
-        byte[] ct = new byte[all.length - 12];
-        System.arraycopy(all, 0, iv, 0, 12);
-        System.arraycopy(all, 12, ct, 0, ct.length);
-        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
-        return new String(c.doFinal(ct), "UTF-8");
+        return CredVault.open(getContext(), blob);
     }
 
     @PluginMethod
@@ -141,18 +102,7 @@ public class TjAuthPlugin extends Plugin {
 
     /** 从保险箱读出 [username, password]，读不到返回 null（原生侧内部用） */
     private String[] savedCredential() {
-        String blob = prefs().getString(K_BLOB, null);
-        if (blob == null) return null;
-        try {
-            String plain = open(blob);
-            int idx = plain.indexOf('\n');
-            String u = idx >= 0 ? plain.substring(0, idx) : plain;
-            String p = idx >= 0 ? plain.substring(idx + 1) : "";
-            if (u.isEmpty() || p.isEmpty()) return null;
-            return new String[]{u, p};
-        } catch (Exception e) {
-            return null;
-        }
+        return CredVault.load(getContext());
     }
 
     @PluginMethod
@@ -231,47 +181,14 @@ public class TjAuthPlugin extends Plugin {
     /* --------------------------------- 登录流程 --------------------------------- */
 
     private static String jsStr(String s) {
-        StringBuilder sb = new StringBuilder("\"");
-        for (char ch : s.toCharArray()) {
-            switch (ch) {
-                case '"': sb.append("\\\""); break;
-                case '\\': sb.append("\\\\"); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                default:
-                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
-                    else sb.append(ch);
-            }
-        }
-        return sb.append('"').toString();
+        return CredVault.jsStr(s);
     }
 
     /**
-     * 在 IAM 页面上填表并提交。
-     * 返回 'loginpage'（这是登录表单，已填已提交）/ 'other'（不是登录页，继续等跳转）/
-     * 'needcode'（出现验证码）/ 'err:...'。
-     * 关键点：不是登录页时必须返回 'other' 而不是失败，否则中间跳转页会被误判成密码错误。
+     * 在 IAM 页面上填表并提交。实现在 CredVault，WebShellActivity 复用同一份脚本。
      */
     private static String fillScript(String user, String pass) {
-        return "(function(){"
-                + "var u=document.querySelector('input[name=\"j_username\"]');"
-                + "var p=document.querySelector('input[name=\"j_password\"]');"
-                + "if(!u||!p)return 'other';"
-                + "var y=document.getElementById('yzm1Bar');"
-                + "var needCode=y&&getComputedStyle(y).display!=='none';"
-                + "u.value=" + jsStr(user) + ";"
-                + "p.value=" + jsStr(pass) + ";"
-                + "if(needCode)return 'needcode';"
-                + "var f=document.getElementById('authen1Form')||document.forms['loginForm'];"
-                + "if(!f)return 'other';"
-                // 关键：必须走页面自己的提交函数，它才会把密码 RSA 加密后 AJAX 提交。
-                // 直接 f.submit() 是明文 POST，服务端会当成坏请求并开始要验证码。
-                + "try{"
-                + "if(typeof window.validateLoginFields==='function'){window.validateLoginFields('authen1Form');return 'submitted';}"
-                + "if(typeof window.doSubmit==='function'){window.doSubmit('j_username');return 'submitted';}"
-                + "f.submit();return 'submitted';"
-                + "}catch(e){return 'err:'+e.message;}"
-                + "})()";
+        return CredVault.fillScript(user, pass);
     }
 
     /**
@@ -532,6 +449,32 @@ public class TjAuthPlugin extends Plugin {
             ui.postDelayed(finish, 8000);
             web.loadUrl(url);
         });
+    }
+
+    /**
+     * 在 App 内用 WebView 打开任意同济页面（录课回看、Canvas 网页版……）。
+     * 与隐藏登录 WebView 共用 CookieManager，所以打开即已登录；
+     * 若会话过期会跳到 IAM，WebShellActivity 里会用保险箱凭据自动填表。
+     */
+    @PluginMethod
+    public void openWeb(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url.isEmpty()) {
+            call.reject("缺少 url");
+            return;
+        }
+        String title = call.getString("title", "TJCanvas");
+        Intent intent = new Intent(getContext(), WebShellActivity.class);
+        intent.putExtra(WebShellActivity.EXTRA_URL, url);
+        intent.putExtra(WebShellActivity.EXTRA_TITLE, title);
+        try {
+            getActivity().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("opened", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("打不开内嵌网页：" + e.getMessage());
+        }
     }
 
     /* --------------------------- 教务处（1.tongji）会话 --------------------------- */

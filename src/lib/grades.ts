@@ -132,6 +132,105 @@ export function computeGpa(rows: GradeRow[], scale: GpaScale): GpaResult {
   };
 }
 
+/* ---------------------------- 绩点影响预测 ---------------------------- */
+
+/** 把「2025-2026学年第2学期」这类写法归一成 2025-2026-2，方便比较与取学年 */
+export function normTerm(term?: string): { key: string; year: string; no: string } {
+  const t = (term || '').replace(/\s+/g, '');
+  if (!t) return { key: '', year: '', no: '' };
+  const m = t.match(/(\d{4})\s*[-—~]\s*(\d{4})/);
+  const year = m ? `${m[1]}-${m[2]}` : '';
+  const n = t.match(/第?\s*([1-3])\s*学期/);
+  const no = n ? n[1] : '';
+  return { key: year && no ? `${year}-${no}` : t, year, no };
+}
+
+/** 学年（2025-2026）里的全部课程 */
+export function rowsOfYear(rows: GradeRow[], year: string): GradeRow[] {
+  if (!year) return [];
+  return rows.filter((r) => normTerm(r.term).year === year);
+}
+
+export type GpaBucket = { gpa: number; credits: number; counted: number; avg: number };
+
+export type GpaProjection = {
+  /** 可选的学期列表（去重，最近的在前） */
+  terms: { key: string; label: string; year: string }[];
+  currentTerm: string;
+  /** 不含本学期 */
+  before: GpaBucket;
+  /** 含本学期 */
+  after: GpaBucket;
+  /** 本学期单独 */
+  current: GpaBucket;
+  /** 累积绩点的变化量（after - before），正数为拉高 */
+  delta: number;
+  /** 同学年：不含本学期 / 含本学期 */
+  yearBefore: GpaBucket;
+  yearAfter: GpaBucket;
+  yearDelta: number;
+  year: string;
+};
+
+function bucket(rows: GradeRow[], scale: GpaScale): GpaBucket {
+  const r = computeGpa(rows, scale);
+  return { gpa: r.gpa, credits: r.credits, counted: r.counted, avg: r.avg };
+}
+
+/**
+ * 算「本学期课程对累计绩点 / 学年绩点的影响」。
+ *
+ * 没有学期标记的课程算进本学期 —— 同学打开绩点计算器时手敲的多半就是这学期的课，
+ * 而教务系统导入的课程都带学期。
+ */
+export function projectGpa(
+  rows: GradeRow[],
+  scale: GpaScale,
+  currentTerm?: string
+): GpaProjection {
+  const terms: { key: string; label: string; year: string }[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const n = normTerm(r.term);
+    if (!n.key || seen.has(n.key)) continue;
+    seen.add(n.key);
+    terms.push({ key: n.key, label: r.term || n.key, year: n.year });
+  }
+  terms.sort((a, b) => b.key.localeCompare(a.key));
+
+  const pick = currentTerm || (terms[0]?.key ?? '');
+  const year = normTerm(terms.find((t) => t.key === pick)?.label).year;
+
+  const isCurrent = (r: GradeRow) => {
+    const n = normTerm(r.term);
+    if (!n.key) return true;
+    return n.key === pick;
+  };
+
+  const cur = rows.filter(isCurrent);
+  const past = rows.filter((r) => !isCurrent(r));
+
+  const before = bucket(past, scale);
+  const after = bucket(rows, scale);
+  const current = bucket(cur, scale);
+
+  const yb = bucket(rowsOfYear(past, year), scale);
+  const ya = bucket(rowsOfYear(rows, year), scale);
+
+  return {
+    terms,
+    currentTerm: pick,
+    before,
+    after,
+    current,
+    delta: after.counted && before.counted ? after.gpa - before.gpa : 0,
+    yearBefore: yb,
+    yearAfter: ya,
+    yearDelta: ya.counted && yb.counted ? ya.gpa - yb.gpa : 0,
+    year,
+  };
+}
+
 let cache: GradeRow[] | null = null;
 
 export async function loadGradeRows(): Promise<GradeRow[]> {

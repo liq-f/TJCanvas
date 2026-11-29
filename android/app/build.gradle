@@ -65,6 +65,9 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    // 成绩单截图识别：bundled 中文模型，离线可用，不依赖 Google Play 服务
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.0'
+
 }
 
 apply from: 'capacitor.build.gradle'
