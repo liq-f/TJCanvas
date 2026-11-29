@@ -120,25 +120,28 @@ export function relTime(s: string): string {
 }
 
 /**
- * 课程配色：用黄金角在色环上撒点。
+ * 课程配色：在色环上按课程总数等分取色。
  *
- * 以前是 12 色数组循环取色，课程数一超过 12，第 1 门和第 13 门就撞成
- * 同一个颜色（实测「光学」和「国际交流英语视听说1」都是同一个粉色）。
- * 黄金角 137.508° 保证任意数量的课程都尽量分散，且顺序稳定：
- * 同一门课在任何页面都是同一个颜色。
+ * 以前是 12 色数组循环，课程一超过 12 门，第 1 门和第 13 门就撞色；
+ * 改成黄金角后色相能散开，但 11 门课里仍会挤出一组相近的绿色。
+ * 现在按「本次实际有多少门课」把色环等分（11 门课就是每 32.7° 一个），
+ * 同屏任意两门课的色相至少差这么多，加上明度交替，一眼能分开。
  */
-const GOLDEN_ANGLE = 137.508;
+let PALETTE_N = 12;
+
+export function setPaletteSize(n: number): void {
+  PALETTE_N = Math.max(3, Math.min(24, Math.round(n) || 12));
+}
 
 export function paletteAt(i: number): string {
-  const hue = (i * GOLDEN_ANGLE) % 360;
-  const sat = 58 + ((i * 7) % 3) * 8; // 58 / 66 / 74 三档
-  // 亮度也交替：色环上离得近的两门课（如「大学物理」和「大学物理实验」）
-  // 靠深浅再拉开一档，格子里一眼能分清。
-  const light = i % 2 === 0 ? 40 : 52;
+  const step = 360 / PALETTE_N;
+  const hue = (i * step) % 360;
+  const sat = i % 2 === 0 ? 62 : 56;
+  const light = i % 2 === 0 ? 41 : 51;
   return `hsl(${hue.toFixed(1)} ${sat}% ${light}%)`;
 }
 
-/** 课程色板（给需要 hex 的地方用，例如图表） */
+/** 课程色板（给需要固定色值的地方用，例如图表） */
 export const COURSE_PALETTE = Array.from({ length: 12 }, (_, i) => paletteAt(i));
 
 /**
@@ -153,6 +156,7 @@ let COURSE_ORDER: string[] = [];
 export function registerCourseColors(
   courses: { id: number | string; color?: string | null }[]
 ): void {
+  setPaletteSize(courses.length);
   COURSE_ORDER = [...courses]
     .map((c) => String(c.id))
     .sort((a, b) => {

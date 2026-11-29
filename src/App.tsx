@@ -336,9 +336,11 @@ export default function App() {
                         : route.name === 'grades'
                         ? '按学分加权计算，仅供参考'
                         : route.name === 'announce'
-                        ? `${dash?.announcements.length || 0} 条 · 来自 ${
-                            new Set((dash?.announcements || []).map((a) => String(a.course_id))).size
-                          } 门课程`
+                        ? (dash?.announcements.length
+                            ? `${dash.announcements.length} 条 · 来自 ${
+                                new Set(dash.announcements.map((a) => String(a.course_id))).size
+                              } 门课程`
+                            : '课程通知与公告')
                         : ''}
                     </div>
                   </div>

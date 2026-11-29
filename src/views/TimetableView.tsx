@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Preferences } from '@capacitor/preferences';
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { isNative } from '../lib/platform';
-import { paletteAt, softPair } from '../lib/format';
+import { paletteAt, setPaletteSize, softPair } from '../lib/format';
 import {
   jwStatus,
   loadCalendar,
@@ -223,6 +223,8 @@ export default function TimetableView() {
     const map = new Map<string, number>();
     const names = [...new Set(slots.map((s) => s.name))];
     names.forEach((n, i) => map.set(n, i));
+    // 按本次课表里的课程数等分色环，保证同屏不撞色
+    setPaletteSize(names.length);
     return map;
   }, [slots]);
 
