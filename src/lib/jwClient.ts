@@ -55,7 +55,20 @@ export async function loginJw(): Promise<{ running: boolean; status: string; mes
     await tjAuth.jwLogin();
     return { running: false, status: 'ok', message: '教务处会话已建立' };
   }
-  return req('/api/jw/login', { method: 'POST' });
+
+  // 桌面端：后端会拉起一个有头浏览器，这里轮询等它抓到 sessionid
+  await req('/api/jw/login', { method: 'POST' });
+  const deadline = Date.now() + 5 * 60_000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const st = await req<JwStatus>('/api/jw/status');
+    if (st.token) return { running: false, status: 'ok', message: '教务处会话已建立' };
+    const l = st.login;
+    if (l && (l.status === 'timeout' || l.status === 'error')) {
+      throw new Error(l.message || '教务处登录失败');
+    }
+  }
+  throw new Error('教务处登录超时，请重试');
 }
 
 export async function logoutJw(): Promise<void> {
