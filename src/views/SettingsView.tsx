@@ -4,6 +4,7 @@ import {
   ExternalLink,
   KeyRound,
   LogOut,
+  CalendarRange,
   MonitorSmartphone,
   Palette,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
 import type { AppConfig } from '../lib/api';
 import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
+import { jwStatus, loginJw, logoutJw } from '../lib/jwClient';
 
 export default function SettingsView({
   config,
@@ -30,8 +32,44 @@ export default function SettingsView({
   const [s, setS] = useState(config.settings);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
+  const [jwOn, setJwOn] = useState<boolean | null>(null);
+  const [jwBusy, setJwBusy] = useState(false);
+  const [jwMsg, setJwMsg] = useState('');
 
   useEffect(() => setS(config.settings), [config.settings]);
+
+  useEffect(() => {
+    void (async () => {
+      const st = await jwStatus().catch(() => ({ token: false }));
+      setJwOn(Boolean(st.token));
+    })();
+  }, []);
+
+  async function connectJw() {
+    setJwBusy(true);
+    setJwMsg('');
+    try {
+      await loginJw();
+      const st = await jwStatus();
+      setJwOn(Boolean(st.token));
+      if (!st.token) setJwMsg('还没有拿到教务处会话，请重试');
+    } catch (e) {
+      setJwMsg((e as Error).message);
+    } finally {
+      setJwBusy(false);
+    }
+  }
+
+  async function disconnectJw() {
+    setJwBusy(true);
+    try {
+      await logoutJw();
+      setJwOn(false);
+      setJwMsg('已断开教务处');
+    } finally {
+      setJwBusy(false);
+    }
+  }
 
   async function patch(p: Partial<AppConfig['settings']>) {
     const next = { ...s, ...p };
@@ -162,6 +200,44 @@ export default function SettingsView({
         <div className="card side-card">
           <div className="side-head">
             <div className="side-title">
+              <CalendarRange size={13} /> 教务处
+            </div>
+            <span className="pill" data-tone={jwOn ? 'ok' : 'warn'}>
+              {jwOn === null ? '检测中' : jwOn ? '已连接' : '未连接'}
+            </span>
+          </div>
+          <div className="switch">
+            <div>
+              <div className="switch-label">1.tongji.edu.cn</div>
+              <div className="switch-desc">课表与绩点的数据来源，需要单独授权一次</div>
+            </div>
+            {jwOn ? (
+              <button className="btn btn-sm" data-variant="danger" onClick={() => void disconnectJw()} disabled={jwBusy}>
+                <LogOut size={13} /> 断开
+              </button>
+            ) : (
+              <button className="btn btn-sm" data-variant="primary" onClick={() => void connectJw()} disabled={jwBusy}>
+                <KeyRound size={13} /> {jwBusy ? '等待登录…' : '连接'}
+              </button>
+            )}
+          </div>
+          <div className="form-hint" style={{ marginTop: 10 }}>
+            {jwOn
+              ? '会话保存在本机，过期后重新连接即可。课表与成绩都从这里读取，比 Canvas 准。'
+              : native
+              ? '点「连接」会打开统一身份认证，完成后自动返回。'
+              : '点「连接」会弹出一个浏览器窗口，登录完成后自动关闭。'}
+          </div>
+          {jwMsg && (
+            <div className="form-hint" style={{ marginTop: 8, color: 'var(--ink-3)' }}>
+              {jwMsg}
+            </div>
+          )}
+        </div>
+
+        <div className="card side-card">
+          <div className="side-head">
+            <div className="side-title">
               <Video size={13} /> 录课回看
             </div>
           </div>
@@ -194,7 +270,7 @@ export default function SettingsView({
             <br />
             仅代表个人学习用途，请勿用于批量抓取或商业分发。
             <br />
-            数据来源：Canvas LMS REST API、look.tongji.edu.cn。
+            数据来源：Canvas LMS REST API、1.tongji.edu.cn（教务处）、look.tongji.edu.cn。
           </div>
           <div
             style={{

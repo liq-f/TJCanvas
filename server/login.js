@@ -164,4 +164,95 @@ export function logout() {
   return { ok: true };
 }
 
+/* --------------------------- 教务处（1.tongji）登录 --------------------------- */
+
+let jwLoginState = { running: false, status: 'idle', message: '' };
+
+export function getJwLoginState() {
+  return { ...jwLoginState };
+}
+
+/**
+ * 打开浏览器让用户走一次 1.tongji 的 SSO，然后把前端写入 sessionStorage 的
+ * sessionid 读出来（它就是官方前端放在 X-Token 头里的值），连同 Cookie 一起存下。
+ */
+export async function startJwLogin() {
+  if (jwLoginState.running) return getJwLoginState();
+  const exe = findBrowser();
+  if (!exe) throw new Error('未找到可用的浏览器，请安装 Chrome / Edge');
+
+  jwLoginState = { running: true, status: 'launching', message: '正在启动浏览器…' };
+
+  (async () => {
+    let browser;
+    try {
+      browser = await chromium.launch({
+        executablePath: exe,
+        headless: false,
+        args: ['--window-size=1200,860', '--disable-blink-features=AutomationControlled'],
+      });
+      const ctx = await browser.newContext({
+        viewport: { width: 1180, height: 800 },
+        locale: 'zh-CN',
+        timezoneId: 'Asia/Shanghai',
+      });
+      const page = await ctx.newPage();
+      jwLoginState = {
+        running: true,
+        status: 'waiting',
+        message: '请在浏览器窗口中完成统一身份认证登录',
+      };
+
+      await page.goto('https://1.tongji.edu.cn/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+
+      const deadline = Date.now() + 5 * 60_000;
+      let token = '';
+      while (Date.now() < deadline) {
+        await page.waitForTimeout(1500);
+        token = await page
+          .evaluate(() => {
+            try {
+              return sessionStorage.getItem('sessionid') || localStorage.getItem('sessionid') || '';
+            } catch {
+              return '';
+            }
+          })
+          .catch(() => '');
+        if (token) break;
+      }
+
+      if (!token) {
+        jwLoginState = { running: false, status: 'timeout', message: '登录超时，请重试' };
+        await browser.close();
+        return;
+      }
+
+      const state = await ctx.storageState();
+      const cookies = state.cookies
+        .filter((c) => c.domain.includes('1.tongji.edu.cn'))
+        .map((c) => `${c.name}=${c.value}`)
+        .join('; ');
+
+      const { jw } = await import('./jw.js');
+      jw.save({ token, cookie: cookies });
+
+      jwLoginState = { running: false, status: 'ok', message: '教务处登录成功' };
+      await browser.close();
+    } catch (err) {
+      jwLoginState = {
+        running: false,
+        status: 'error',
+        message: (err && err.message) || '登录失败',
+      };
+      try {
+        if (browser) await browser.close();
+      } catch {
+        /* ignore */
+      }
+    }
+  })();
+
+  return getJwLoginState();
+}
+
 export { getConfig };

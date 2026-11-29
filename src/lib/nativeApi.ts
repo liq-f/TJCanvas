@@ -16,6 +16,8 @@ import type {
   Grade,
 } from './api';
 import { buildDemo } from './demo';
+import { clearJwSession } from './jwApi';
+import { CANVAS_ORIGIN, tjAuth, type CookieMap } from './tjAuth';
 
 export const CANVAS_BASE = 'https://canvas.tongji.edu.cn';
 export const DEFAULT_REPLAY_URL =
@@ -25,6 +27,8 @@ const K_TOKEN = 'tj.token';
 const K_SETTINGS = 'tj.settings';
 const K_USER = 'tj.user';
 const K_CACHE = 'tj.dash';
+const K_SESSION = 'tj.session';
+const K_SAVED_USER = 'tj.saveduser';
 
 export type Settings = AppConfig['settings'];
 
@@ -59,6 +63,42 @@ export async function setToken(token: string | null): Promise<void> {
     await Preferences.remove({ key: K_USER });
     await Preferences.remove({ key: K_CACHE });
   }
+}
+
+/* -------------------------------- 会话 Cookie ------------------------------ */
+
+let sessionCache: CookieMap | null | undefined;
+
+export async function getSession(): Promise<CookieMap | null> {
+  if (sessionCache !== undefined) return sessionCache;
+  const { value } = await Preferences.get({ key: K_SESSION });
+  if (!value) {
+    sessionCache = null;
+    return null;
+  }
+  try {
+    sessionCache = JSON.parse(value) as CookieMap;
+  } catch {
+    sessionCache = null;
+  }
+  return sessionCache;
+}
+
+export async function setSession(cookies: CookieMap | null): Promise<void> {
+  sessionCache = cookies;
+  if (cookies && Object.keys(cookies).length) {
+    await Preferences.set({ key: K_SESSION, value: JSON.stringify(cookies) });
+  } else {
+    await Preferences.remove({ key: K_SESSION });
+    await Preferences.remove({ key: K_USER });
+    await Preferences.remove({ key: K_CACHE });
+  }
+}
+
+/** 有没有可用的登录态（Cookie 或令牌任一） */
+export async function isLoggedIn(): Promise<boolean> {
+  const [t, s] = await Promise.all([getToken(), getSession()]);
+  return Boolean(t) || Boolean(s && s[CANVAS_ORIGIN]);
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -144,13 +184,15 @@ function buildQuery(params: FetchOpts['params']): string {
   return sp.length ? `?${sp.join('&')}` : '';
 }
 
-async function rawGet(url: string, token: string) {
+async function rawGet(url: string, auth: { token?: string | null; cookie?: string }): Promise<{ status: number; data: unknown; headers: Record<string, string> }> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  else if (auth.cookie) headers.Cookie = auth.cookie;
+  else throw new CanvasError('还没有登录，请先用学号密码登录。', 401);
+
   const res = await CapacitorHttp.get({
     url,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+    headers,
     connectTimeout: 20000,
     readTimeout: 30000,
   });
@@ -158,12 +200,20 @@ async function rawGet(url: string, token: string) {
   return res;
 }
 
-async function canvasGet<T>(path: string, opts: FetchOpts = {}): Promise<T> {
+async function authContext(): Promise<{ token?: string | null; cookie?: string }> {
   const token = await getToken();
-  if (!token) throw new CanvasError('还没有登录，请先填写 Canvas 访问令牌。', 401);
+  if (token) return { token };
+  const session = await getSession();
+  const cookie = session?.[CANVAS_ORIGIN];
+  if (cookie) return { cookie };
+  throw new CanvasError('还没有登录，请先用学号密码登录。', 401);
+}
+
+async function canvasGet<T>(path: string, opts: FetchOpts = {}): Promise<T> {
+  const auth = await authContext();
 
   let url = path.startsWith('http') ? path : `${CANVAS_BASE}${path}${buildQuery(opts.params)}`;
-  const first = await rawGet(url, token);
+  const first = await rawGet(url, auth);
   let data = first.data as unknown;
 
   if (opts.paginate) {
@@ -172,7 +222,7 @@ async function canvasGet<T>(path: string, opts: FetchOpts = {}): Promise<T> {
     let next = nextLink((first.headers || {}) as Record<string, string>);
     let page = 1;
     while (next && page < maxPages) {
-      const r = await rawGet(next, token);
+      const r = await rawGet(next, auth);
       if (Array.isArray(r.data)) out.push(...(r.data as unknown[]));
       next = nextLink((r.headers || {}) as Record<string, string>);
       page += 1;
@@ -226,6 +276,57 @@ type RawAssignment = {
   } | null;
 };
 
+/** 我的提交记录（按 assignment_id 索引） */
+type RawSubmission = {
+  assignment_id: number;
+  workflow_state?: string;
+  score?: number | null;
+  submitted_at?: string | null;
+  graded_at?: string | null;
+};
+
+/**
+ * 拉取「我」在这门课下的全部提交记录。
+ *
+ * 为什么不用 `assignments?include[]=submission`：
+ * 那个 include 返回的 submission 在部分课程/助教视角下是**第一个学生**的提交，
+ * 而 `has_submitted_submissions` 更是「全班有没有人交过」。
+ * 只有 /students/submissions?student_ids[]=self 是确定属于当前用户的。
+ */
+async function fetchMySubmissions(courseId: number | string): Promise<Record<string, RawSubmission>> {
+  const rows = await canvasGet<RawSubmission[]>(`/api/v1/courses/${courseId}/students/submissions`, {
+    params: { 'student_ids[]': 'self', per_page: 100 },
+    paginate: true,
+    maxPages: 6,
+  }).catch(() => [] as RawSubmission[]);
+
+  const map: Record<string, RawSubmission> = {};
+  for (const s of rows || []) {
+    if (s && s.assignment_id != null) map[String(s.assignment_id)] = s;
+  }
+  return map;
+}
+
+function mergeSubmissions(list: RawAssignment[], mine: Record<string, RawSubmission>): RawAssignment[] {
+  return list.map((a) => {
+    const s = mine[String(a.id)];
+    // 以「我的提交」为准；拿不到就退回 include 里的 submission
+    if (s) {
+      return {
+        ...a,
+        has_submitted_submissions: undefined,
+        submission: {
+          workflow_state: s.workflow_state,
+          score: s.score ?? null,
+          submitted_at: s.submitted_at ?? null,
+          graded_at: s.graded_at ?? null,
+        },
+      };
+    }
+    return { ...a, has_submitted_submissions: undefined };
+  });
+}
+
 function normAssignment(a: RawAssignment): Assignment {
   return {
     id: a.id,
@@ -236,7 +337,7 @@ function normAssignment(a: RawAssignment): Assignment {
     submission_types: a.submission_types || [],
     html_url: a.html_url || '',
     description: a.description || '',
-    has_submitted_submissions: Boolean(a.has_submitted_submissions),
+    has_submitted_submissions: false,
     submission: a.submission
       ? {
           workflow_state: a.submission.workflow_state,
@@ -270,19 +371,109 @@ export async function loginWithToken(token: string): Promise<{ ok: boolean; user
 
 export async function logout(): Promise<{ ok: boolean }> {
   await setToken(null);
+  await setSession(null);
+  try {
+    await tjAuth.clearCredentials();
+    await tjAuth.clearJwToken();
+    await tjAuth.logout();
+  } catch {
+    /* 桌面端没有这个插件 */
+  }
+  await clearJwSession();
   return { ok: true };
 }
 
 export async function authStatus(): Promise<{ running: boolean; status: string; message: string }> {
+  const cookies = await getSession();
   return {
     running: false,
-    status: 'app',
-    message: 'App 内使用访问令牌登录，无需启动浏览器。',
+    status: cookies && cookies[CANVAS_ORIGIN] ? 'ok' : 'app',
+    message: cookies && cookies[CANVAS_ORIGIN] ? '已登录（统一身份认证）' : '尚未登录',
   };
 }
 
 export async function loginBrowser(): Promise<{ running: boolean; status: string; message: string }> {
-  throw new CanvasError('App 内请在「设置 → 访问令牌」里填写令牌，或在浏览器中打开 Canvas 生成。');
+  throw new CanvasError('App 内请用学号密码登录。');
+}
+
+/**
+ * 学号 + 密码登录。
+ *
+ * 流程：原生插件开隐藏 WebView 走 IAM → 拿到 Canvas / 录课 / 教务处的 Cookie →
+ * 存进 Preferences → 用 Cookie 调 /users/self 确认身份。
+ * 密码本身由插件用 AndroidKeyStore 加密后单独保存，JS 侧只留用户名。
+ */
+export async function loginWithPassword(
+  username: string,
+  password: string,
+  remember = true
+): Promise<{ ok: boolean; user: { name: string } }> {
+  const u = username.trim();
+  if (!u || !password) throw new CanvasError('请填写学号和密码。');
+
+  let res: { ok: boolean; cookies: CookieMap };
+  try {
+    res = await tjAuth.login({ username: u, password });
+  } catch (e) {
+    const msg = (e as Error).message || '';
+    if (msg.includes('NEED_CAPTCHA')) {
+      throw new CanvasError('这次登录需要输入验证码，请稍后再试一次。');
+    }
+    throw new CanvasError(msg || '登录失败，请检查学号和密码。');
+  }
+
+  await setSession(res.cookies);
+  const self = await canvasGet<CanvasUser>('/api/v1/users/self');
+  await setUser(self);
+  if (remember) {
+    try {
+      await tjAuth.saveCredentials({ username: u, password });
+      await setSavedUsername(u);
+    } catch {
+      /* 保存失败不影响登录 */
+    }
+  }
+  return { ok: true, user: { name: self.name || '同学' } };
+}
+
+/** 用本地保存的凭据静默重登（会话过期时用） */
+export async function reloginWithSaved(): Promise<boolean> {
+  try {
+    const c = await tjAuth.loadCredentials();
+    if (!c.username || !c.password) return false;
+    await loginWithPassword(c.username, c.password, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function savedCredentials(): Promise<{ username: string; password: string }> {
+  try {
+    return await tjAuth.loadCredentials();
+  } catch {
+    return { username: '', password: '' };
+  }
+}
+
+export async function clearCredentials(): Promise<{ cleared: boolean }> {
+  try {
+    await tjAuth.clearCredentials();
+  } catch {
+    /* 桌面端没有插件 */
+  }
+  await setSavedUsername(null);
+  return { cleared: true };
+}
+
+export async function getSavedUsername(): Promise<string> {
+  const { value } = await Preferences.get({ key: K_SAVED_USER });
+  return value || '';
+}
+
+async function setSavedUsername(name: string | null): Promise<void> {
+  if (name) await Preferences.set({ key: K_SAVED_USER, value: name });
+  else await Preferences.remove({ key: K_SAVED_USER });
 }
 
 /* -------------------------------- 数据聚合 -------------------------------- */
@@ -338,13 +529,17 @@ async function buildLive(): Promise<Omit<Dashboard, 'stats' | 'generated_at'>> {
 
   const [assignLists, anns, enrollments] = await Promise.all([
     Promise.all(
-      ids.map((id) =>
-        canvasGet<RawAssignment[]>(`/api/v1/courses/${id}/assignments`, {
-          params: { per_page: 100, 'include[]': 'submission' },
-          paginate: true,
-          maxPages: 4,
-        }).catch(() => [] as RawAssignment[])
-      )
+      ids.map(async (id) => {
+        const [list, mine] = await Promise.all([
+          canvasGet<RawAssignment[]>(`/api/v1/courses/${id}/assignments`, {
+            params: { per_page: 100 },
+            paginate: true,
+            maxPages: 4,
+          }).catch(() => [] as RawAssignment[]),
+          fetchMySubmissions(id),
+        ]);
+        return mergeSubmissions(list, mine);
+      })
     ),
     ids.length
       ? canvasGet<Announcement[]>(`/api/v1/announcements`, {
@@ -415,8 +610,8 @@ async function buildLive(): Promise<Omit<Dashboard, 'stats' | 'generated_at'>> {
 }
 
 export async function loadDashboard(): Promise<Dashboard> {
-  const token = await getToken();
-  if (!token) return demoDashboard();
+  const logged = await isLoggedIn();
+  if (!logged) return demoDashboard();
   try {
     const live = await buildLive();
     const dash: Dashboard = {
@@ -454,10 +649,10 @@ export async function loadCourse(id: string | number): Promise<{
   modules: unknown[];
   discussions: unknown[];
 }> {
-  const token = await getToken();
+  const logged = await isLoggedIn();
   const numericId = String(id).replace(/^course_/, '');
 
-  if (!token) {
+  if (!logged) {
     const d = demoDashboard();
     return {
       course: d.courses.find((c) => String(c.id) === numericId) || d.courses[0],
@@ -469,10 +664,10 @@ export async function loadCourse(id: string | number): Promise<{
     };
   }
 
-  const [courseRaw, assignments, anns, files] = await Promise.all([
+  const [courseRaw, rawAssignments, anns, files] = await Promise.all([
     canvasGet<RawCourse>(`/api/v1/courses/${numericId}`).catch(() => null),
     canvasGet<RawAssignment[]>(`/api/v1/courses/${numericId}/assignments`, {
-      params: { per_page: 100, 'include[]': 'submission' },
+      params: { per_page: 100 },
       paginate: true,
       maxPages: 4,
     }).catch(() => [] as RawAssignment[]),
@@ -486,10 +681,11 @@ export async function loadCourse(id: string | number): Promise<{
   ]);
 
   const course = courseRaw ? normCourse(courseRaw) : { id: numericId, name: `课程 ${numericId}`, course_code: numericId };
+  const mine = await fetchMySubmissions(numericId);
 
   return {
     course,
-    assignments: (assignments || []).map(normAssignment),
+    assignments: mergeSubmissions(rawAssignments || [], mine).map(normAssignment),
     announcements: (anns || []).map((a) => {
       const raw = a as unknown as {
         id: number;

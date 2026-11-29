@@ -10,6 +10,8 @@ import {
   Loader2,
   User,
   Hash,
+  Award,
+  TrendingUp,
 } from 'lucide-react';
 import type { Announcement, Assignment, Course, Dashboard } from '../lib/api';
 import { api } from '../lib/api';
@@ -27,6 +29,7 @@ type Detail = {
 
 const TABS = [
   { key: 'ddl', label: '作业', icon: FileText },
+  { key: 'score', label: '成绩', icon: Award },
   { key: 'ann', label: '通知', icon: Megaphone },
   { key: 'files', label: '文件', icon: FolderOpen },
   { key: 'replay', label: '录课回看', icon: Video },
@@ -161,6 +164,8 @@ export default function CourseDetailView({
         <DdlGroups assignments={data.assignments} courses={dash.courses} />
       )}
 
+      {tab === 'score' && <ScoreTab assignments={data.assignments} />}
+
       {tab === 'ann' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {data.announcements.map((n) => (
@@ -294,6 +299,149 @@ export default function CourseDetailView({
       <div className="subtle" style={{ fontSize: 11, textAlign: 'center' }}>
         数据来自 canvas.tongji.edu.cn · 最近更新 {fmtDay(new Date(dash.generated_at))}{' '}
         {fmtTime(new Date(dash.generated_at))}
+      </div>
+    </div>
+  );
+}
+
+/** 课程内的作业成绩：Canvas 里已批改的作业得分，按占比列出 */
+function ScoreTab({ assignments }: { assignments: Assignment[] }) {
+  const scored = assignments
+    .filter((a) => a.submission && a.submission.score !== null && a.submission.score !== undefined)
+    .sort((a, b) => (a.due_at || '').localeCompare(b.due_at || ''));
+
+  const graded = scored.filter((a) => a.submission?.workflow_state === 'graded');
+  let got = 0;
+  let possible = 0;
+  for (const a of graded) {
+    got += Number(a.submission?.score) || 0;
+    possible += Number(a.points_possible) || 0;
+  }
+  const pct = possible > 0 ? (got / possible) * 100 : 0;
+
+  const pending = assignments.filter(
+    (a) =>
+      a.submission?.workflow_state === 'submitted' ||
+      a.submission?.workflow_state === 'pending_review'
+  );
+
+  if (!assignments.length) {
+    return (
+      <div className="empty card">
+        <Award size={24} />
+        <div>这门课还没有作业</div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="score-hero">
+        <div className="score-main">
+          <div className="score-label">作业得分</div>
+          {graded.length ? (
+            <div className="score-big">
+              {got.toFixed(got % 1 ? 1 : 0)}
+              <span className="score-of">/ {possible || '—'}</span>
+            </div>
+          ) : (
+            <div className="score-big" data-empty="true">
+              暂无成绩
+            </div>
+          )}
+          <div className="score-sub">
+            {graded.length
+              ? `已批改 ${graded.length} 项 · 得分率 ${pct.toFixed(1)}%`
+              : '还没有批改完成的作业'}
+          </div>
+        </div>
+        <div className="score-side">
+          <div className="score-side-row">
+            <span>待批改</span>
+            <strong>{pending.length}</strong>
+          </div>
+          <div className="score-side-row">
+            <span>未提交</span>
+            <strong>
+              {
+                assignments.filter(
+                  (a) =>
+                    !a.submission ||
+                    !['submitted', 'graded', 'pending_review'].includes(
+                      a.submission.workflow_state || ''
+                    )
+                ).length
+              }
+            </strong>
+          </div>
+          <div className="score-side-row">
+            <span>作业总数</span>
+            <strong>{assignments.length}</strong>
+          </div>
+        </div>
+      </div>
+
+      {graded.length > 0 && (
+        <div className="card score-bar-card">
+          <div className="side-title" style={{ marginBottom: 10 }}>
+            <TrendingUp size={13} /> 得分率
+          </div>
+          <div className="score-track">
+            <div className="score-fill" style={{ width: `${Math.min(100, pct)}%` }} />
+          </div>
+          <div className="subtle" style={{ fontSize: 11, marginTop: 7 }}>
+            已批改作业的加权得分率（按满分加权）。Canvas 上的成绩不一定是最终成绩，以老师录入为准。
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ overflow: 'hidden', marginTop: 14 }}>
+        <table className="grade-table score-table">
+          <thead>
+            <tr>
+              <th style={{ width: '52%' }}>作业</th>
+              <th>得分</th>
+              <th>满分</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            {assignments
+              .slice()
+              .sort((a, b) => (b.due_at || '').localeCompare(a.due_at || ''))
+              .map((a) => {
+                const sc = a.submission?.score;
+                const state = a.submission?.workflow_state;
+                const label =
+                  state === 'graded'
+                    ? '已批改'
+                    : state === 'submitted' || state === 'pending_review'
+                    ? '待批改'
+                    : '未提交';
+                return (
+                  <tr key={a.id}>
+                    <td>
+                      <div style={{ fontWeight: 550, fontSize: 13 }}>{a.name}</div>
+                      {a.due_at && (
+                        <div className="subtle" style={{ fontSize: 11 }}>
+                          截止 {fmtDay(new Date(a.due_at))} {fmtTime(new Date(a.due_at))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="score-cell" data-low={sc !== null && sc !== undefined && Number(sc) < Number(a.points_possible || 0) * 0.6}>
+                      {sc === null || sc === undefined ? '—' : Number(sc)}
+                    </td>
+                    <td className="subtle">{a.points_possible ?? '—'}</td>
+                    <td>
+                      <span className="pill" data-tone={state === 'graded' ? 'ok' : label === '未提交' ? 'warn' : undefined}>
+                        {label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

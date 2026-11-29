@@ -6,6 +6,8 @@ import { getConfig, publicConfig, saveConfig } from './store.js';
 import { startCookieLogin, getLoginState, loginWithToken, logout } from './login.js';
 import { buildDashboard, computeStats } from './aggregate.js';
 import { api, cacheClear } from './canvas.js';
+import { jw, jwStatus, clearJwSession, fromSemester, fromWeekly } from './jw.js';
+import { startJwLogin, getJwLoginState } from './login.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -45,6 +47,88 @@ app.post('/api/auth/logout', (req, res) => {
   cacheClear();
   res.json({ ok: true });
 });
+
+/* --------------------------- 教务处 (1.tongji) --------------------------- */
+
+app.get('/api/jw/status', (req, res) => res.json({ ...jwStatus(), login: getJwLoginState() }));
+
+app.post(
+  '/api/jw/login',
+  wrap(async (req, res) => {
+    const s = await startJwLogin();
+    res.json(s);
+  })
+);
+
+app.post('/api/jw/session', (req, res) => {
+  const { token, cookie } = req.body || {};
+  res.json(jw.save({ token, cookie }));
+});
+
+app.post('/api/jw/logout', (req, res) => {
+  clearJwSession();
+  res.json({ ok: true });
+});
+
+app.get(
+  '/api/jw/calendar',
+  wrap(async (req, res) => res.json(await jw.calendar()))
+);
+
+app.get(
+  '/api/jw/nodes/:id',
+  wrap(async (req, res) => res.json(await jw.classNodes(req.params.id)))
+);
+
+app.get(
+  '/api/jw/timetable',
+  wrap(async (req, res) => {
+    const cal = await jw.calendar();
+    const sc = cal?.schoolCalendar || {};
+    const id = sc.id;
+    if (!id) throw new Error('没有取到当前学期');
+
+    // 快路径：一次拿全学期（带 weeks 数组）
+    const sem = await jw.semesterTimetable(id).catch(() => null);
+    if (Array.isArray(sem) && sem.length) {
+      const out = fromSemester(sem);
+      return res.json({ source: 'semester', ...out });
+    }
+
+    // 兜底：按周遍历 1..weekNum
+    const weekNum = Math.min(Number(sc.weekNum) || 20, 30);
+    const list = [];
+    for (let w = 1; w <= weekNum; w += 1) {
+      try {
+        const arr = await jw.weekTimetable(id, w);
+        if (Array.isArray(arr)) list.push({ week: w, list: arr });
+      } catch {
+        /* 单周失败忽略 */
+      }
+    }
+    const out = fromWeekly(list);
+    res.json({ source: 'weekly', ...out });
+  })
+);
+
+app.get(
+  '/api/jw/me',
+  wrap(async (req, res) => {
+    const d = await jw.sessionUser();
+    const u = d?.user;
+    res.json(u ? { uid: String(u.uid), name: u.name, studentCode: u.studentCode } : null);
+  })
+);
+
+app.get(
+  '/api/jw/grades',
+  wrap(async (req, res) => {
+    const me = await jw.sessionUser();
+    const uid = me?.user?.uid;
+    if (!uid) throw new Error('没有拿到教务处的学号');
+    res.json(await jw.grades(uid));
+  })
+);
 
 /* ----------------------------- dashboard ---------------------------- */
 

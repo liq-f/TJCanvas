@@ -1,16 +1,21 @@
 import { isNative } from './platform';
 import {
   DEFAULT_SETTINGS,
+  authStatus as nativeAuthStatus,
+  clearCredentials as nativeClearCredentials,
   demoDashboard,
   getSettings,
   getToken,
+  getSavedUsername,
   getUser,
+  isLoggedIn,
   loadCourse,
   loadDashboard,
+  loginWithPassword,
   loginWithToken,
   logout as nativeLogout,
   saveSettings as nativeSaveSettings,
-  type Settings,
+  savedCredentials as nativeSavedCredentials,
 } from './nativeApi';
 
 export type Course = {
@@ -92,6 +97,8 @@ export type AppConfig = {
   mode: 'none' | 'token' | 'cookie' | 'demo';
   user: { id?: number; name: string; short_name?: string } | null;
   hasToken: boolean;
+  /** App 内保存过的学号（密码由原生层加密保存，JS 拿不到） */
+  savedUsername?: string;
   dataDir: string;
   settings: {
     theme: 'auto' | 'light' | 'dark';
@@ -115,15 +122,20 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** App 内的配置对象（令牌存在本机 Preferences 里，没有服务端） */
+/** App 内的配置对象（会话/令牌存在本机，没有服务端） */
 async function nativeConfig(): Promise<AppConfig> {
-  const token = await getToken();
-  const user = await getUser();
-  const settings: Settings = await getSettings();
+  const [token, user, settings, savedUsername] = await Promise.all([
+    getToken(),
+    getUser(),
+    getSettings(),
+    getSavedUsername(),
+  ]);
+  const logged = await isLoggedIn();
   return {
-    mode: token ? 'token' : 'none',
+    mode: logged ? 'cookie' : 'none',
     user: user ? { id: user.id, name: user.name, short_name: user.short_name } : null,
     hasToken: Boolean(token),
+    savedUsername,
     dataDir: '本机存储',
     settings,
   };
@@ -167,8 +179,23 @@ export const api = {
 
   authStatus: (): Promise<{ running: boolean; status: string; message: string }> =>
     isNative()
-      ? Promise.resolve({ running: false, status: 'app', message: '' })
+      ? nativeAuthStatus()
       : req<{ running: boolean; status: string; message: string }>('/api/auth/status'),
+
+  loginPassword: (
+    username: string,
+    password: string,
+    remember = true
+  ): Promise<{ ok: boolean; user: { name: string } }> =>
+    isNative()
+      ? loginWithPassword(username, password, remember)
+      : Promise.reject(new Error('桌面端请用浏览器登录')),
+
+  savedCredentials: (): Promise<{ username: string; password: string }> =>
+    isNative() ? nativeSavedCredentials() : Promise.resolve({ username: '', password: '' }),
+
+  clearCredentials: (): Promise<unknown> =>
+    isNative() ? nativeClearCredentials() : Promise.resolve({ cleared: true }),
 
   logout: (): Promise<{ ok: boolean }> =>
     isNative() ? nativeLogout() : req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),

@@ -17,10 +17,16 @@ export function isOverdue(due: string | null): boolean {
   return ms !== null && ms < 0;
 }
 
-export function isDone(a: { submission?: { workflow_state?: string } | null; has_submitted_submissions?: boolean }): boolean {
+/**
+ * 判断「我」是否已提交。
+ *
+ * 只看 submission.workflow_state，**绝对不要**看 has_submitted_submissions ——
+ * 那个字段的语义是「这门作业有没有任何学生提交过」（教师视角），
+ * 用它会导致：别人交了我没交也显示已提交、我自己交了的反而显示未交。
+ */
+export function isDone(a: { submission?: { workflow_state?: string } | null }): boolean {
   const w = a.submission?.workflow_state;
-  if (w === 'submitted' || w === 'graded' || w === 'pending_review') return true;
-  return Boolean(a.has_submitted_submissions);
+  return w === 'submitted' || w === 'graded' || w === 'pending_review';
 }
 
 /** 人性化倒计时：3天5小时 / 5小时12分 / 已逾期2天 */

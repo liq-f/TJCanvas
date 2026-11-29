@@ -9,13 +9,14 @@
 | 模块 | 说明 |
 | --- | --- |
 | **总览** | 最近一个 DDL 的倒计时大卡、今日/本周/逾期/在修课程四项统计、未来两周任务负载柱状图、即将截止清单、录课回看与最新通知侧栏 |
-| **课程** | 课程卡片网格（进度、待办数、最近 DDL），点进去是作业 / 通知 / 文件 / 录课回看 四个标签页 |
-| **成绩** | 按学分加权的 GPA、分档分布、逐门成绩与绩点 |
+| **课程** | 课程卡片网格（进度、待办数、最近 DDL），点进去是作业 / 成绩 / 通知 / 文件 / 录课回看 五个标签页；作业得分都在课程内查看 |
+| **课表** | 从教务处（1.tongji.edu.cn）拉整学期课表，桌面端是七列网格，手机端自动切成按天列表，可切换周次 |
+| **成绩** | 绩点计算器：手动录入或从教务处一键导入，4.0 / 5.0 双制切换，加权 GPA + 平均分 + 七档分布 |
 | **日历** | 周视图（一周七天固定不折行）+ 选中日详情 + 全部待办 + 无截止分组 |
 | **录课回看** | 内嵌 look.tongji.edu.cn，未登录时给出登录提示，可一键用系统浏览器打开 |
-| **设置** | 账号、主题（自动/浅色/深色）、DDL 提醒、隐藏已提交、录课平台地址 |
+| **设置** | 账号、教务处连接状态、主题（自动/浅色/深色）、DDL 提醒、隐藏已提交、录课平台地址 |
 
-手机上底部是六项标签栏（总览 / 课程 / 成绩 / 日历 / 录播 / 设置），桌面端则是左侧竖排导航，两者共用同一套视图与状态。
+手机上底部是五项标签栏（总览 / 课程 / 课表 / 成绩 / 日历），桌面端则是左侧竖排导航（另含录课回看与设置），两者共用同一套视图与状态。
 
 其他细节：明暗双主题、窄屏自适应、Esc 关闭弹窗、逾期数量导航徽标、本地缓存优先渲染。
 
@@ -23,9 +24,11 @@
 
 从 [Releases](https://github.com/liq-f/TJCanvas/releases/latest) 下载 `TJCanvas.apk`，传到手机上点开安装。首次安装需要在系统设置里允许「安装未知来源应用」。
 
-App 里请用**访问令牌**登录（Canvas → 账户 → 设置 → 新建访问令牌），生成后粘贴进来即可。手机上无法完成统一身份认证的弹窗流程，因此不提供那条路径。
+App 里用**学号 + 密码**登录：点「登录」后，原生层会用一个隐藏的 WebView 走完统一身份认证（支持验证码与二次认证），登录成功后 Canvas、录课、教务处三个站点的会话一起建立。密码用 AndroidKeyStore 的 AES-GCM 加密后存在本机 SharedPreferences，**不出设备、不上传**，JS 层也读不到明文。
 
-数据全部留在手机本地（`@capacitor/preferences`），请求由原生层直接发往 `canvas.tongji.edu.cn`，不经过任何中转服务器。
+也可以用**访问令牌**（Canvas → 账户 → 设置 → 新建访问令牌）作为备选，适合不想交出密码的场景。
+
+数据全部留在手机本地（`@capacitor/preferences` + SharedPreferences），请求由原生层直接发往 `canvas.tongji.edu.cn` 与 `1.tongji.edu.cn`，不经过任何中转服务器。
 
 ## 快速开始
 
@@ -49,14 +52,21 @@ npm start          # http://127.0.0.1:5300
 
 点「立即登录」→「打开登录窗口」，程序会拉起一个浏览器窗口跳到 `iam.tongji.edu.cn`，正常输入学号密码即可。登录成功后窗口自动关闭，凭据保存在本机 `~/.tjcanvas/config.json`，之后无需重复登录。
 
-### 方式二：个人访问令牌
+### 方式二：教务处（课表 / 成绩）
+
+课表和绩点来自 `1.tongji.edu.cn`，与 Canvas 是两套会话，需要在**设置 → 教务处 → 连接**单独授权一次。桌面端点「连接」会弹出浏览器窗口走 SSO，App 内则复用已登录的统一身份认证会话。
+
+教务处接口用的是 `X-Token: <sessionid>` 头（这个值由前端页面自己完成 SSO 交换后写进 sessionStorage），不是 OAuth Bearer。会话会过期，过期后重新连接即可。
+
+### 方式三：个人访问令牌
 
 Canvas 里依次打开「账户 → 设置 → 新建访问令牌」，生成后粘贴进来。令牌只显示一次。
 
 ### 数据与隐私
 
-- 所有请求由本机直接发往 `canvas.tongji.edu.cn`，不经过任何第三方服务器。
-- 凭据只写在本机 `~/.tjcanvas/config.json`，不会上传。
+- 所有请求由本机直接发往 `canvas.tongji.edu.cn` 与 `1.tongji.edu.cn`，不经过任何第三方服务器。
+- 桌面端凭据只写在本机 `~/.tjcanvas/config.json`；App 内密码由 AndroidKeyStore 加密后存在 SharedPreferences，JS 层拿不到明文。
+- 登录走的是学校官方的统一身份认证页面，程序只是代替你填表提交，不解析也不外传密码。
 - 请勿在公共电脑上登录。
 
 ## 技术说明
@@ -67,19 +77,28 @@ src/                React + TypeScript 界面（桌面与 App 共用）
   components/       按天分组的 DDL 列表等
   lib/api.ts        统一数据入口，按平台分流
   lib/nativeApi.ts  App 内数据层：CapacitorHttp 直连 Canvas
+  lib/jwApi.ts      教务处数据层（课表 / 成绩），App 内直连
+  lib/jwClient.ts   教务处的平台分流层：App 直连、桌面走 /api/jw/*
+  lib/grades.ts     绩点换算与本地成绩单存储
+  lib/tjAuth.ts     原生登录插件（TjAuth）的 JS 封装
   lib/demo.ts       内置演示数据
 server/             仅桌面端使用的 Express 后端（端口 5300）
   canvas.js         Canvas REST 封装：Bearer / Cookie 双模式、Link 头分页、错误归一
-  login.js          Playwright 拉起浏览器完成统一身份认证，抓取会话 Cookie
+  login.js          Playwright 拉起浏览器完成统一身份认证，抓取会话 Cookie；含教务处登录
+  jw.js             教务处 REST 封装与课表归一化
   aggregate.js      并发聚合课程/作业/通知/成绩，失败时降级到演示数据
   store.js          配置持久化与内存缓存
 android/            Capacitor 生成的 Android 工程
+  app/src/main/java/cn/tjcanvas/app/TjAuthPlugin.java
+                    自写插件：隐藏 WebView 跑 IAM、AndroidKeyStore 存密码、读教务处 sessionid
 scripts/            Playwright 截图脚本（开发自检用）
 ```
 
 **桌面端为什么需要后端**：Canvas API 不返回 CORS 头，浏览器无法直接请求；后端同时负责 Cookie 会话与令牌两种鉴权。
 
-**App 为什么不需要后端**：Capacitor 的原生 HTTP 层（`CapacitorHttp`）不受 CORS 限制，可以直连 Canvas，所以打包成 APK 后不再依赖任何本地服务。
+**App 为什么不需要后端**：Capacitor 的原生 HTTP 层（`CapacitorHttp`）不受 CORS 限制，可以直连 Canvas 与教务处，所以打包成 APK 后不再依赖任何本地服务。
+
+**登录为什么用隐藏 WebView**：`iam.tongji.edu.cn` 的登录是「先 AJAX 到 ActionAuthChain、再原生 submit 表单」的多跳流程，还可能有验证码与二次认证（OTP / 短信 / 人脸等十余种）。用纯 HTTP 硬拼会在风控变化时直接失效，用真实 WebView 跑完整个流程最稳。登录成功后 Cookie 留在原生 CookieStore 里，而 `CapacitorHttp` 与它共用同一个 `CookieHandler`，所以三个站点一次登录即可。
 
 ## 自己构建 APK
 
@@ -106,7 +125,10 @@ https://github.com/liq-f/TJCanvas/releases/latest
 
 ## 已知限制
 
-- 课表、考试、讨论、公告的完整同步尚未接入，当前以 DDL 与成绩为主线。
+- 考试、讨论、公告的完整同步尚未接入，当前以 DDL、课表、成绩为主线。
+- 教务处不是公开 API，接口路径来自官方前端 bundle 的逆向；学校改版后可能失效，届时需要更新 `jw.js` / `jwApi.ts`。
+- 统一身份认证的验证码与二次认证是风控开关，学校随时可能对某些账号或异常 IP 触发。App 内遇到验证码会明确提示，需要改用访问令牌或手动登录。
+- `sessionid` 的有效期未验证，过期后需重新连接教务处。
 - look 平台没有公开 API，录课列表暂不自动同步。桌面端内嵌该平台，App 里则用系统浏览器打开（`@capacitor/browser`），因为跨域 iframe 无法完成统一身份认证。
 - 演示数据用于首次打开时的界面预览，登录后自动切换为真实数据。
 - App 目前只有 debug 签名可用，自签名证书首次安装会被系统提示「未知来源」，属于正常现象。

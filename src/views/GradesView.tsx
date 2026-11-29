@@ -1,173 +1,350 @@
-import { useMemo } from 'react';
-import { GraduationCap, TrendingUp } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  BookOpenCheck,
+  CloudDownload,
+  KeyRound,
+  GraduationCap,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Trash2,
+  TrendingUp,
+} from 'lucide-react';
+import { isNative } from '../lib/platform';
+import {
+  computeGpa,
+  gpaWith,
+  loadGradeRows,
+  newRowId,
+  saveGradeRows,
+  type GpaScale,
+  type GradeRow,
+} from '../lib/grades';
+import { loadGrades, loginJw, type JwGrades } from '../lib/jwClient';
 import type { Dashboard } from '../lib/api';
-import { courseColor, gpaOf } from '../lib/format';
 
-export default function GradesView({ dash }: { dash: Dashboard }) {
-  const rows = useMemo(() => {
-    return dash.courses.map((c) => {
+export default function GradesView({
+  gpaScale,
+  dash,
+}: {
+  gpaScale?: string;
+  dash?: Dashboard | null;
+}) {
+  const native = isNative();
+  const [rows, setRows] = useState<GradeRow[]>([]);
+  const [scale, setScale] = useState<GpaScale>(gpaScale === '5.0' ? '5.0' : '4.0');
+  const [ready, setReady] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    void (async () => {
+      const r = await loadGradeRows();
+      setRows(r);
+      setReady(true);
+    })();
+  }, []);
+
+  const persist = useCallback((next: GradeRow[]) => {
+    setRows(next);
+    void saveGradeRows(next);
+  }, []);
+
+  const result = useMemo(() => computeGpa(rows, scale), [rows, scale]);
+
+  function patchRow(id: string, p: Partial<GradeRow>) {
+    persist(rows.map((r) => (r.id === id ? { ...r, ...p } : r)));
+  }
+
+  function addRow() {
+    persist([...rows, { id: newRowId(), name: '', credits: 2, score: null }]);
+  }
+
+  function removeRow(id: string) {
+    persist(rows.filter((r) => r.id !== id));
+  }
+
+  function clearAll() {
+    if (!confirm('清空所有课程成绩？这个操作不能撤销。')) return;
+    persist([]);
+  }
+
+  /** 桌面端没有教务处直连，退一步用 Canvas 的总评成绩起个头 */
+  function importFromCanvas() {
+    if (!dash) return;
+    const incoming: GradeRow[] = [];
+    for (const c of dash.courses) {
       const g = dash.grades[String(c.id)];
-      const credits = c.credits || 0;
-      return {
-        course: c,
-        score: g?.current ?? null,
-        letter: g?.letter || '',
-        credits,
-      };
-    });
-  }, [dash]);
-
-  const { gpa, totalCredits, avg } = useMemo(() => {
-    let wsum = 0;
-    let csum = 0;
-    let ssum = 0;
-    let n = 0;
-    for (const r of rows) {
-      if (r.score === null) continue;
-      const cr = r.credits || 1;
-      wsum += gpaOf(r.score) * cr;
-      csum += cr;
-      ssum += r.score;
-      n += 1;
+      if (!g || g.current === null || g.current === undefined) continue;
+      incoming.push({
+        id: newRowId(),
+        name: c.name,
+        credits: c.credits || 0,
+        score: Number(g.current),
+        note: g.letter || undefined,
+        fromJw: true,
+        term: c.term,
+      });
     }
-    return {
-      gpa: csum ? wsum / csum : 0,
-      totalCredits: csum,
-      avg: n ? ssum / n : 0,
-    };
-  }, [rows]);
+    if (!incoming.length) {
+      setErr('Canvas 上没有可用的总评成绩');
+      return;
+    }
+    const byName = new Map(rows.map((r) => [r.name.trim(), r]));
+    for (const item of incoming) byName.set(item.name.trim(), item);
+    persist([...byName.values()]);
+    setMsg(`已从 Canvas 导入 ${incoming.length} 门成绩（仅供参考，可能不全）`);
+  }
+
+  async function importFromJw(relogin = false) {
+    setImporting(true);
+    setErr('');
+    setMsg('');
+    try {
+      if (relogin) await loginJw();
+      const g: JwGrades = await loadGrades();
+      const incoming: GradeRow[] = [];
+      for (const item of g.terms) {
+        const score = item.score;
+        if (score === null && !item.scoreText) continue;
+        incoming.push({
+          id: newRowId(),
+          name: item.name,
+          credits: item.credits || 0,
+          score,
+          note: item.scoreText || undefined,
+          fromJw: true,
+          term: item.termName,
+          kind: item.kind || undefined,
+        });
+      }
+      if (!incoming.length) throw new Error('教务处没有返回成绩，可能本学期还没出分');
+
+      // 同名课程以教务处为准，其余手动录入的保留
+      const byName = new Map(rows.map((r) => [r.name.trim(), r]));
+      for (const item of incoming) byName.set(item.name.trim(), item);
+      const merged = [...byName.values()];
+      persist(merged);
+      setMsg(`已从教务处导入 ${incoming.length} 门成绩`);
+    } catch (e) {
+      const m = (e as Error).message || '导入失败';
+      setErr(/会话|登录|session|学号/.test(m) ? `${m}（可点「登录教务处」重新授权）` : m);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  const dist = result.dist;
+  const maxDist = Math.max(1, ...dist.map((d) => d.count));
+  const distColors = ['var(--ok)', '#4CAF8E', 'var(--accent)', '#7C8CF8', 'var(--warn)', '#E0A23C', 'var(--danger)'];
 
   return (
     <div className="fade-in">
       <div className="grade-hero">
         <div className="gpa-card">
           <div>
-            <div className="gpa-label">学期 GPA</div>
-            <div className="gpa-value">{gpa ? gpa.toFixed(2) : '—'}</div>
+            <div className="gpa-label">加权绩点</div>
+            {result.counted ? (
+              <div className="gpa-value">{result.gpa.toFixed(2)}</div>
+            ) : (
+              <div className="gpa-value gpa-empty">尚未录入</div>
+            )}
           </div>
           <div className="gpa-foot">
-            加权 {totalCredits} 学分 · 平均分 {avg ? avg.toFixed(1) : '—'}
+            {result.counted
+              ? `${result.counted} 门 · ${result.credits} 学分 · 均分 ${result.avg.toFixed(1)}`
+              : '添加课程后自动计算'}
           </div>
         </div>
 
         <div className="card" style={{ padding: '18px 20px' }}>
-          <div className="side-head" style={{ marginBottom: 10 }}>
+          <div className="side-head" style={{ marginBottom: 12 }}>
             <div className="side-title">
               <TrendingUp size={13} /> 分档分布
             </div>
+            <div className="seg" style={{ flex: 'none' }}>
+              {(['4.0', '5.0'] as const).map((s) => (
+                <button key={s} data-on={scale === s} onClick={() => setScale(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
-          <Dist rows={rows} />
+          {result.counted === 0 ? (
+            <div className="dist-empty">
+              <TrendingUp size={18} />
+              <div>录入成绩后，这里会显示各分数段的课程分布</div>
+            </div>
+          ) : (
+          <div className="dist-bars">
+            {dist.map((d, i) => (
+              <div className="dist-col" key={d.label}>
+                <div className="dist-n">{d.count || ''}</div>
+                <div className="dist-track">
+                  <div
+                    className="dist-fill"
+                    style={{
+                      height: `${(d.count / maxDist) * 100}%`,
+                      background: distColors[i],
+                      opacity: d.count ? 1 : 0,
+                    }}
+                  />
+                </div>
+                <div className="dist-x">{d.label}</div>
+              </div>
+            ))}
+          </div>
+          )}
         </div>
       </div>
 
-      <div className="card" style={{ overflow: 'hidden' }}>
-        <table className="grade-table">
-          <thead>
-            <tr>
-              <th style={{ width: '46%' }}>课程</th>
-              <th>学分</th>
-              <th>得分</th>
-              <th>等级</th>
-              <th>绩点</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.course.id}>
-                <td>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 2,
-                        background: courseColor(r.course.id, r.course.color),
-                        flex: 'none',
+      <div className="gc-toolbar">
+        <div>
+          <div className="gc-title">
+            <BookOpenCheck size={14} /> 我的成绩单
+          </div>
+          <div className="subtle" style={{ fontSize: 11.5, marginTop: 3 }}>
+            Canvas 上的成绩常常不全，这里由你自己维护；改完立刻重算绩点。
+          </div>
+        </div>
+        <div className="gc-actions">
+          <button className="btn btn-sm" onClick={() => void importFromJw()} disabled={importing}>
+            {importing ? <Loader2 size={13} className="spin" /> : <CloudDownload size={13} />}
+            {importing ? '导入中' : '从教务处导入'}
+          </button>
+          <button
+            className="btn btn-sm"
+            data-variant="ghost"
+            onClick={() => void importFromJw(true)}
+            disabled={importing}
+            title="重新登录教务处"
+          >
+            <KeyRound size={13} />
+          </button>
+          {!native && (
+            <button className="btn btn-sm" data-variant="ghost" onClick={importFromCanvas} disabled={!dash} title="从 Canvas 导入">
+              <BookOpen size={13} />
+            </button>
+          )}
+          <button className="btn btn-sm" onClick={addRow}>
+            <Plus size={13} /> 添加课程
+          </button>
+          {rows.length > 0 && (
+            <button className="btn btn-sm" data-variant="ghost" onClick={clearAll} title="清空">
+              <RotateCcw size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(msg || err) && (
+        <div
+          className={err ? 'error-box' : 'ok-box'}
+          style={{ marginBottom: 14 }}
+        >
+          {err || msg}
+        </div>
+      )}
+
+      {!ready ? (
+        <div className="card" style={{ padding: 24 }}>
+          <Loader2 size={14} className="spin" /> 正在读取本地成绩…
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="empty card">
+          <GraduationCap size={26} />
+          <div>还没有课程</div>
+          <div className="subtle" style={{ fontSize: 12 }}>
+            点「添加课程」手动录入，或从教务处一键导入。
+          </div>
+          <button className="btn btn-sm" data-variant="primary" onClick={addRow}>
+            <Plus size={13} /> 添加第一门课
+          </button>
+        </div>
+      ) : (
+        <div className="card gc-table-wrap">
+          <table className="grade-table gc-table">
+            <thead>
+              <tr>
+                <th style={{ width: '42%' }}>课程</th>
+                <th style={{ width: 78 }}>学分</th>
+                <th style={{ width: 88 }}>成绩</th>
+                <th style={{ width: 66 }}>绩点</th>
+                <th style={{ width: 40 }} />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <input
+                      className="gc-input"
+                      value={r.name}
+                      placeholder="课程名称"
+                      onChange={(e) => patchRow(r.id, { name: e.target.value })}
+                    />
+                    {(r.term || r.kind) && (
+                      <div className="subtle" style={{ fontSize: 10.5, marginTop: 3 }}>
+                        {[r.term, r.kind].filter(Boolean).join(' · ')}
+                        {r.fromJw ? ' · 教务处' : ''}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <input
+                      className="gc-input gc-num"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={Number.isFinite(r.credits) ? r.credits : ''}
+                      onChange={(e) =>
+                        patchRow(r.id, { credits: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </td>
+                  <td>
+                    <input
+                      className="gc-input gc-num"
+                      type="number"
+                      min={0}
+                      max={100}
+                      placeholder={r.note || '—'}
+                      value={r.score === null ? '' : r.score}
+                      onChange={(e) => {
+                        const v = e.target.value.trim();
+                        patchRow(r.id, { score: v === '' ? null : Number(v) });
                       }}
                     />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 550, fontSize: 13 }}>{r.course.name}</div>
-                      <div className="subtle" style={{ fontSize: 11 }}>
-                        {r.course.teacher || r.course.course_code}
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td className="subtle" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {r.credits || '—'}
-                </td>
-                <td className="score-cell" data-low={r.score !== null && r.score < 70}>
-                  {r.score === null ? '—' : r.score}
-                </td>
-                <td>
-                  <span className="letter" data-good={Boolean(r.letter && /^A/.test(r.letter))}>
-                    {r.letter || '—'}
-                  </span>
-                </td>
-                <td className="subtle" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {r.score === null ? '—' : gpaOf(r.score).toFixed(1)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  </td>
+                  <td className="subtle" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {r.score === null || !r.credits ? '—' : gpaWith(r.score, scale).toFixed(1)}
+                  </td>
+                  <td>
+                    <button
+                      className="gc-del"
+                      onClick={() => removeRow(r.id)}
+                      title="删除"
+                      aria-label="删除"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div
         className="subtle"
         style={{ marginTop: 14, fontSize: 11.5, display: 'flex', gap: 6, alignItems: 'center' }}
       >
         <GraduationCap size={12} />
-        绩点按同济常见 4.0 制换算（90+ = 4.0，85+ = 3.7，…），仅作参考，以教务系统为准。
+        绩点按同济常见 {scale} 制换算，加权方式为 Σ(绩点×学分)/Σ学分；仅供参考，以教务系统为准。
       </div>
-    </div>
-  );
-}
-
-function Dist({ rows }: { rows: { score: number | null }[] }) {
-  const buckets = [
-    { label: '90+', min: 90, color: 'var(--ok)' },
-    { label: '85–89', min: 85, color: '#4CAF8E' },
-    { label: '80–84', min: 80, color: 'var(--accent)' },
-    { label: '70–79', min: 70, color: 'var(--warn)' },
-    { label: '<70', min: 0, color: 'var(--danger)' },
-  ];
-  const counts = buckets.map((b, i) => {
-    const max = i === 0 ? 101 : buckets[i - 1].min;
-    return rows.filter((r) => r.score !== null && r.score >= b.min && r.score < max).length;
-  });
-  const total = Math.max(1, rows.filter((r) => r.score !== null).length);
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-      {buckets.map((b, i) => (
-        <div key={b.label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span
-            className="subtle"
-            style={{ width: 44, fontSize: 11, fontVariantNumeric: 'tabular-nums', flex: 'none' }}
-          >
-            {b.label}
-          </span>
-          <div className="progress-track" style={{ height: 7, flex: 1 }}>
-            <div
-              className="progress-fill"
-              style={{ width: `${(counts[i] / total) * 100}%`, background: b.color }}
-            />
-          </div>
-          <span
-            className="subtle"
-            style={{
-              width: 14,
-              textAlign: 'right',
-              fontSize: 11,
-              fontVariantNumeric: 'tabular-nums',
-              flex: 'none',
-            }}
-          >
-            {counts[i]}
-          </span>
-        </div>
-      ))}
     </div>
   );
 }

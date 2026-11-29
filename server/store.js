@@ -14,6 +14,8 @@ const DEFAULTS = {
   cookies: null, // playwright storageState
   csrf: '',
   user: null,
+  // 教务处会话（1.tongji.edu.cn 的 sessionid + cookie），单独存，登出 Canvas 不影响
+  jw: { token: '', cookie: '', savedAt: 0 },
   settings: {
     theme: 'auto',
     ddlHorizonDays: 21,
@@ -34,6 +36,7 @@ function read() {
     state = {
       ...DEFAULTS,
       ...raw,
+      jw: { ...DEFAULTS.jw, ...(raw.jw || {}) },
       settings: { ...DEFAULTS.settings, ...(raw.settings || {}) },
     };
   } catch {

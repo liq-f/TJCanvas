@@ -1,0 +1,108 @@
+/**
+ * 教务处（1.tongji.edu.cn）数据层 —— 桌面端。
+ *
+ * App 里由 `jwApi.ts` 用 CapacitorHttp 直连；桌面端浏览器受 CORS 限制，
+ * 只能走本地 Express 的 `/api/jw/*` 代理。两边返回的数据结构保持一致，
+ * 上层视图（课表 / 绩点计算器）不用区分平台。
+ */
+import { isNative } from './platform';
+import { tjAuth } from './tjAuth';
+import {
+  clearJwSession,
+  getClassNodes,
+  getCurrentCalendar,
+  getFullTimetable,
+  getMyGrades,
+  getSessionUser,
+  type CalendarInfo,
+  type ClassNode,
+  type ClassSlot,
+  type JwGrades,
+  type JwUser,
+} from './jwApi';
+
+export type { CalendarInfo, ClassNode, ClassSlot, JwGrades, JwUser };
+export { JwError } from './jwApi';
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { error?: string }).error || `请求失败 ${res.status}`);
+  return body as T;
+}
+
+export type JwStatus = {
+  token: boolean;
+  savedAt?: number;
+  login?: { running: boolean; status: string; message: string };
+};
+
+export async function jwStatus(): Promise<JwStatus> {
+  if (isNative()) {
+    try {
+      const r = await tjAuth.jwToken();
+      return { token: Boolean(r.token) };
+    } catch {
+      return { token: false };
+    }
+  }
+  return req<JwStatus>('/api/jw/status');
+}
+
+/** 桌面端点「登录教务处」：弹一个有头浏览器走 SSO，抓 sessionid */
+export async function loginJw(): Promise<{ running: boolean; status: string; message: string }> {
+  if (isNative()) {
+    await tjAuth.jwLogin();
+    return { running: false, status: 'ok', message: '教务处会话已建立' };
+  }
+  return req('/api/jw/login', { method: 'POST' });
+}
+
+export async function logoutJw(): Promise<void> {
+  if (isNative()) {
+    await clearJwSession();
+    return;
+  }
+  await req('/api/jw/logout', { method: 'POST' });
+}
+
+export async function loadCalendar(): Promise<CalendarInfo> {
+  if (isNative()) return getCurrentCalendar();
+  return req<CalendarInfo>('/api/jw/calendar');
+}
+
+export async function loadNodes(calendarId: number): Promise<ClassNode[]> {
+  if (isNative()) return getClassNodes(calendarId);
+  return req<ClassNode[]>(`/api/jw/nodes/${calendarId}`);
+}
+
+export async function loadTimetable(
+  calendarId: number,
+  weekNum: number,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ slots: ClassSlot[]; weeks: Map<string, number[]> }> {
+  if (isNative()) return getFullTimetable(calendarId, weekNum, onProgress);
+  onProgress?.(1, 1);
+  const r = await req<{ slots: ClassSlot[]; weeks: Record<string, number[]> }>(
+    `/api/jw/timetable?calendarId=${calendarId}`
+  );
+  return { slots: r.slots || [], weeks: new Map(Object.entries(r.weeks || {})) };
+}
+
+export async function loadSessionUser(): Promise<JwUser | null> {
+  if (isNative()) return getSessionUser();
+  try {
+    return await req<JwUser | null>('/api/jw/me');
+  } catch {
+    return null;
+  }
+}
+
+export async function loadGrades(): Promise<JwGrades> {
+  if (isNative()) {
+    const me = await getSessionUser();
+    if (!me?.uid) throw new Error('没有拿到教务处的学号，请先登录');
+    return getMyGrades(me.uid);
+  }
+  return req<JwGrades>('/api/jw/grades');
+}

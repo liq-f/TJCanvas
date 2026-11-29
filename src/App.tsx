@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Video,
   CalendarDays,
+  CalendarRange,
   Settings as SettingsIcon,
   RefreshCw,
   Search,
@@ -20,6 +21,7 @@ import CourseDetailView from './views/CourseDetailView';
 import GradesView from './views/GradesView';
 import ReplayView from './views/ReplayView';
 import CalendarView from './views/CalendarView';
+import TimetableView from './views/TimetableView';
 import SettingsView from './views/SettingsView';
 import LoginModal from './views/LoginModal';
 import AssignmentModal from './views/AssignmentModal';
@@ -29,6 +31,7 @@ export type Route =
   | { name: 'courses' }
   | { name: 'course'; id: string }
   | { name: 'grades' }
+  | { name: 'timetable' }
   | { name: 'replay' }
   | { name: 'calendar' }
   | { name: 'settings' };
@@ -44,6 +47,8 @@ function parseHash(): Route {
       return arg ? { name: 'course', id: arg } : { name: 'courses' };
     case 'grades':
       return { name: 'grades' };
+    case 'timetable':
+      return { name: 'timetable' };
     case 'replay':
       return { name: 'replay' };
     case 'calendar':
@@ -58,11 +63,15 @@ function parseHash(): Route {
 const NAV = [
   { key: 'home', label: '总览', icon: LayoutDashboard, group: '学习' },
   { key: 'courses', label: '课程', icon: BookOpen, group: '学习' },
+  { key: 'timetable', label: '课表', icon: CalendarRange, group: '学习' },
   { key: 'grades', label: '成绩', icon: GraduationCap, group: '学习' },
   { key: 'calendar', label: '日历', icon: CalendarDays, group: '学习' },
   { key: 'replay', label: '录课回看', icon: Video, group: '资源' },
   { key: 'settings', label: '设置', icon: SettingsIcon, group: '资源' },
 ] as const;
+
+/** 手机底栏只放最常用的 5 个，其余从首页卡片/设置进入 */
+const TAB_KEYS = ['home', 'courses', 'timetable', 'grades', 'calendar'];
 
 export default function App() {
   const [route, setRoute] = useState<Route>(parseHash);
@@ -85,6 +94,7 @@ export default function App() {
     const map: Record<string, string> = {
       home: '#/',
       courses: '#/courses',
+      timetable: '#/timetable',
       grades: '#/grades',
       replay: '#/replay',
       calendar: '#/calendar',
@@ -291,6 +301,8 @@ export default function App() {
                         '我的课程'
                       ) : route.name === 'grades' ? (
                         '成绩'
+                      ) : route.name === 'timetable' ? (
+                        '我的课表'
                       ) : route.name === 'calendar' ? (
                         '日程与截止'
                       ) : (
@@ -304,6 +316,8 @@ export default function App() {
                         ? `共 ${dash?.courses.length || 0} 门课程在修`
                         : route.name === 'grades'
                         ? '按学分加权计算，仅供参考'
+                        : route.name === 'timetable'
+                        ? '来自教务处 · 每周自动同步'
                         : ''}
                     </div>
                   </div>
@@ -329,7 +343,9 @@ export default function App() {
                     </button>
                     <button
                       className="icon-btn"
-                      onClick={() => setShowLogin(true)}
+                      onClick={() =>
+                        config?.mode === 'none' ? setShowLogin(true) : go({ name: 'settings' })
+                      }
                       title="账号"
                     >
                       <Inbox size={15} />
@@ -364,7 +380,11 @@ export default function App() {
                 />
               )}
 
-              {dash && route.name === 'grades' && <GradesView dash={dash} />}
+              {dash && route.name === 'grades' && (
+                <GradesView gpaScale={config?.settings.gpaScale} dash={dash} />
+              )}
+
+              {route.name === 'timetable' && <TimetableView />}
 
               {dash && route.name === 'calendar' && (
                 <CalendarView
@@ -389,7 +409,7 @@ export default function App() {
       </main>
 
       <nav className="tabbar">
-        {NAV.map((n) => {
+        {NAV.filter((n) => TAB_KEYS.includes(n.key)).map((n) => {
           const Icon = n.icon;
           const badge = navBadge[n.key] || 0;
           return (
