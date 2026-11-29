@@ -1,55 +1,110 @@
 /**
- * 通知公告：把各门课的 Canvas 通知汇总成一条时间线。
+ * 通知公告：教务处「1 系统」里的通知公告（不是 Canvas 课程通知）。
  *
- * 之前这里放的是日历，但 DDL 在首页和「全部截止」里已经能看到，
- * 日历反而重复；通知是真正会漏看的东西（调课、考试范围、材料更新），
- * 所以换成一屏能扫完的通知流：按课程筛选、点开看全文。
+ * 数据来自 https://1.tongji.edu.cn/api/commonservice/workbenchMsg/queryAllWorkbenchMsg，
+ * 标题 + 发布时间 + 正文（富文本 HTML）。列表按发布时间倒序，点开拉详情并清洗后渲染。
  */
-import { useMemo, useState } from 'react';
-import { Megaphone, ChevronDown, Filter, ExternalLink } from 'lucide-react';
-import type { Announcement, Dashboard } from '../lib/api';
-import { courseColor, relTime, splitCourseName } from '../lib/format';
+import { useCallback, useEffect, useState } from 'react';
+import { Megaphone, ChevronDown, RefreshCw, ExternalLink } from 'lucide-react';
+import { sanitizeHtml } from '../lib/sanitize';
+import { loadNoticeDetail, loadNotices, type JwNotice } from '../lib/jwClient';
 import { isNative } from '../lib/platform';
 import { tjAuth } from '../lib/tjAuth';
 
-export default function AnnouncementsView({ dash }: { dash: Dashboard }) {
-  const [course, setCourse] = useState<string>('all');
+function fmtTime(s: string): string {
+  if (!s) return '';
+  const d = new Date(s.replace(/-/g, '/').replace(/\.\d+$/, ''));
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (sameDay) return `今天 ${hm}`;
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+  return sameYear ? `${md} ${hm}` : `${d.getFullYear()}年${md}`;
+}
+
+export default function AnnouncementsView() {
+  const [list, setList] = useState<JwNotice[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [open, setOpen] = useState<number | null>(null);
+  const [detail, setDetail] = useState<JwNotice | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
-  const courseMap = useMemo(() => {
-    const m = new Map<string, (typeof dash.courses)[number]>();
-    dash.courses.forEach((c) => m.set(String(c.id), c));
-    return m;
-  }, [dash.courses]);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError('');
+    try {
+      const r = await loadNotices(1, 30);
+      setList(r.list);
+      setTotal(r.total);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  /** 只列出真的发过通知的课程，避免筛选条里一堆 0 条 */
-  const coursesWithAnn = useMemo(() => {
-    const ids = new Set(dash.announcements.map((a) => String(a.course_id)));
-    return dash.courses.filter((c) => ids.has(String(c.id)));
-  }, [dash.announcements, dash.courses]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const list = useMemo(() => {
-    const arr = dash.announcements
-      .filter((a) => course === 'all' || String(a.course_id) === course)
-      .sort((a, b) => new Date(b.posted_at).getTime() - new Date(a.posted_at).getTime());
-    return arr;
-  }, [dash.announcements, course]);
+  async function toggle(n: JwNotice) {
+    if (open === n.id) {
+      setOpen(null);
+      return;
+    }
+    setOpen(n.id);
+    setDetail(null);
+    setDetailLoading(true);
+    try {
+      setDetail(await loadNoticeDetail(n.id));
+    } catch {
+      setDetail(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  }
 
-  async function openInCanvas(n: Announcement) {
-    const c = courseMap.get(String(n.course_id));
-    if (!c) return;
-    const url = `https://canvas.tongji.edu.cn/courses/${c.id}/discussion_topics`;
-    if (isNative()) await tjAuth.openWeb({ url, title: '课程通知' });
+  async function openInJw() {
+    const url = 'https://1.tongji.edu.cn/';
+    if (isNative()) await tjAuth.openWeb({ url, title: '通知公告' });
     else window.open(url, '_blank', 'noopener');
   }
 
-  if (dash.announcements.length === 0) {
+  if (loading) {
+    return (
+      <div className="empty card" style={{ marginTop: 20 }}>
+        <RefreshCw size={22} className="spin" />
+        <div>正在读取教务处的通知…</div>
+      </div>
+    );
+  }
+
+  if (error) {
     return (
       <div className="empty card" style={{ marginTop: 20 }}>
         <Megaphone size={26} />
-        <div>还没有收到通知</div>
+        <div>没读到通知公告</div>
+        <div className="subtle" style={{ fontSize: 12, textAlign: 'center' }}>
+          {error}
+        </div>
+        <button className="btn btn-ghost" onClick={() => void load()}>
+          重试
+        </button>
+      </div>
+    );
+  }
+
+  if (list.length === 0) {
+    return (
+      <div className="empty card" style={{ marginTop: 20 }}>
+        <Megaphone size={26} />
+        <div>暂时没有通知公告</div>
         <div className="subtle" style={{ fontSize: 12 }}>
-          老师发布课程通知后会出现在这里
+          教务处发布后会出现在这里
         </div>
       </div>
     );
@@ -59,61 +114,57 @@ export default function AnnouncementsView({ dash }: { dash: Dashboard }) {
     <div className="fade-in">
       <div className="ann-bar">
         <div className="ann-filter">
-          <Filter size={12} />
-          <button data-on={course === 'all'} onClick={() => setCourse('all')}>
-            全部 <span className="ann-n">{dash.announcements.length}</span>
+          <button data-on onClick={openInJw}>
+            <Megaphone size={12} />
+            教务处通知公告
+            <span className="ann-n">{total}</span>
           </button>
-          {coursesWithAnn.map((c) => {
-            const n = dash.announcements.filter((a) => String(a.course_id) === String(c.id)).length;
-            return (
-              <button
-                key={c.id}
-                data-on={course === String(c.id)}
-                onClick={() => setCourse(String(c.id))}
-              >
-                <i style={{ background: courseColor(c.id, c.color) }} />
-                {splitCourseName(c.name, c.course_code).name}
-                <span className="ann-n">{n}</span>
-              </button>
-            );
-          })}
+          <button onClick={() => void load(true)} title="刷新">
+            <RefreshCw size={12} />
+            刷新
+          </button>
         </div>
       </div>
 
       <div className="ann-list">
         {list.map((n) => {
-          const c = courseMap.get(String(n.course_id));
-          const color = courseColor(n.course_id, c?.color);
           const expanded = open === n.id;
           return (
-            <div className="ann-card" key={n.id} style={{ ['--c' as string]: color }}>
+            <div className="ann-card" key={n.id}>
               <button
                 className="ann-card-head"
-                onClick={() => setOpen(expanded ? null : n.id)}
+                onClick={() => void toggle(n)}
                 data-open={expanded}
               >
-                <span className="ann-dot" />
+                <span className="ann-dot" data-unread={!n.read} />
                 <span className="ann-card-body">
-                  <span className="ann-card-title">{n.title}</span>
-                  <span className="ann-card-meta">
-                    {c ? splitCourseName(c.name, c.course_code).name : `课程 ${n.course_id}`}
-                    <span className="sep" />
-                    {n.author || '教师'}
-                    <span className="sep" />
-                    {relTime(n.posted_at)}
+                  <span className="ann-card-title">
+                    {n.top && <span className="ann-top">置顶</span>}
+                    {n.title}
                   </span>
-                  {!expanded && <span className="ann-card-excerpt">{n.message}</span>}
+                  <span className="ann-card-meta">
+                    {n.author || '教务处'}
+                    <span className="sep" />
+                    {fmtTime(n.publishTime)}
+                  </span>
                 </span>
                 <ChevronDown size={15} className="ann-chev" data-open={expanded} />
               </button>
               {expanded && (
                 <div className="ann-card-full">
-                  <p>{n.message}</p>
-                  {c && (
-                    <button className="link-btn" onClick={() => void openInCanvas(n)}>
-                      在 Canvas 中查看 <ExternalLink size={12} />
-                    </button>
+                  {detailLoading ? (
+                    <p className="subtle">正在加载正文…</p>
+                  ) : detail?.content ? (
+                    <div
+                      className="ann-html"
+                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(detail.content) }}
+                    />
+                  ) : (
+                    <p className="subtle">这条通知没有正文，去 1 系统里看吧。</p>
                   )}
+                  <button className="link-btn" onClick={() => void openInJw()}>
+                    在教务处打开 <ExternalLink size={12} />
+                  </button>
                 </div>
               )}
             </div>

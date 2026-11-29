@@ -66,7 +66,7 @@ function parseHash(): Route {
 }
 
 const NAV = [
-  { key: 'home', label: '总览', icon: LayoutDashboard, group: '学习' },
+  { key: 'home', label: '作业', icon: LayoutDashboard, group: '学习' },
   { key: 'courses', label: '课程', icon: BookOpen, group: '学习' },
   { key: 'timetable', label: '课表', icon: CalendarRange, group: '学习' },
   { key: 'grades', label: '成绩', icon: GraduationCap, group: '学习' },
@@ -75,8 +75,8 @@ const NAV = [
   { key: 'settings', label: '设置', icon: SettingsIcon, group: '资源' },
 ] as const;
 
-/** 手机底栏：总览 / 课程 / 课表 / 成绩 / 通知 / 录播 */
-const TAB_KEYS = ['home', 'courses', 'timetable', 'grades', 'announce', 'replay'];
+/** 手机底栏：课表 / 作业 / 课程 / 通知 / 录播 / 成绩 */
+const TAB_KEYS = ['timetable', 'home', 'courses', 'announce', 'replay', 'grades'];
 
 export default function App() {
   const [route, setRoute] = useState<Route>(parseHash);
@@ -336,11 +336,7 @@ export default function App() {
                         : route.name === 'grades'
                         ? '按学分加权计算，仅供参考'
                         : route.name === 'announce'
-                        ? (dash?.announcements.length
-                            ? `${dash.announcements.length} 条 · 来自 ${
-                                new Set(dash.announcements.map((a) => String(a.course_id))).size
-                              } 门课程`
-                            : '课程通知与公告')
+                        ? '来自教务处 1 系统的通知公告'
                         : ''}
                     </div>
                   </div>
@@ -382,7 +378,6 @@ export default function App() {
                   dash={dash}
                   onPick={setPick}
                   onCourse={(id) => go({ name: 'course', id: String(id) })}
-                  onReplay={() => go({ name: 'replay' })}
                   onAllDdl={() => go({ name: 'ddl' })}
                   onAllAnn={() => go({ name: 'announce' })}
                 />
@@ -411,9 +406,7 @@ export default function App() {
 
               {route.name === 'timetable' && <TimetableView />}
 
-              {dash && route.name === 'announce' && (
-                <AnnouncementsView dash={dash} />
-              )}
+              {route.name === 'announce' && <AnnouncementsView />}
 
               {dash && route.name === 'ddl' && (
                 <div className="fade-in">
@@ -437,7 +430,7 @@ export default function App() {
       </main>
 
       <nav className="tabbar">
-        {NAV.filter((n) => TAB_KEYS.includes(n.key)).map((n) => {
+        {TAB_KEYS.map((k) => NAV.find((n) => n.key === k)!).map((n) => {
           const Icon = n.icon;
           const badge = navBadge[n.key] || 0;
           return (

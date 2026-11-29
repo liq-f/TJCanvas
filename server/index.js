@@ -6,7 +6,7 @@ import { getConfig, publicConfig, saveConfig } from './store.js';
 import { startCookieLogin, getLoginState, loginWithToken, logout } from './login.js';
 import { buildDashboard, computeStats } from './aggregate.js';
 import { api, cacheClear, authHeaders } from './canvas.js';
-import { jw, jwStatus, clearJwSession, fromSemester, fromWeekly } from './jw.js';
+import { jw, jwStatus, clearJwSession, fromSemester, fromWeekly, notices, noticeDetail } from './jw.js';
 import { startJwLogin, getJwLoginState } from './login.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -127,6 +127,20 @@ app.get(
     const uid = me?.user?.uid;
     if (!uid) throw new Error('没有拿到教务处的学号');
     res.json(await jw.grades(uid));
+  })
+);
+
+app.get(
+  '/api/jw/notices',
+  wrap(async (req, res) => {
+    res.json(await notices(req.query.page || 1, req.query.size || 20, req.query.type || '1'));
+  })
+);
+
+app.get(
+  '/api/jw/notice/:id',
+  wrap(async (req, res) => {
+    res.json(await noticeDetail(req.params.id));
   })
 );
 

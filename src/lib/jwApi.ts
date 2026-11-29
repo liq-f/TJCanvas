@@ -91,7 +91,7 @@ async function jwGet<T>(path: string, retried = false): Promise<T> {
     url,
     headers,
     connectTimeout: 20000,
-    readTimeout: 20000,
+    readTimeout: 45000,
   });
 
   const body = typeof res.data === 'string' ? safeJson(res.data) : res.data;
@@ -109,6 +109,51 @@ async function jwGet<T>(path: string, retried = false): Promise<T> {
     throw new JwError('教务处返回了无法解析的数据', 'bad_body');
   }
   const b = body as JwResp<T>;
+  if (b.code !== undefined && b.code !== 200 && b.code !== 0) {
+    throw new JwError(b.msg || b.message || `教务处错误 ${b.code}`, 'code_' + b.code);
+  }
+  return b.data;
+}
+
+/** POST（部分接口是 POST + JSON body；method='get' 时把 body 拼成 query） */
+async function jwPost<T>(
+  path: string,
+  body?: unknown,
+  method: 'post' | 'get' = 'post',
+  retried = false
+): Promise<T> {
+  const token = await ensureToken();
+  let url = `${JW_BASE}${path}`;
+  const sep = path.includes('?') ? '&' : '?';
+  url += `${sep}_t=${Date.now()}`;
+  const headers: Record<string, string> = {
+    'X-Token': token,
+    Accept: 'application/json, text/plain, */*',
+    'Content-Type': 'application/json;charset=UTF-8',
+  };
+  const cookie = await jwCookie();
+  if (cookie) headers.Cookie = cookie;
+  const res =
+    method === 'get'
+      ? await CapacitorHttp.get({ url, headers, connectTimeout: 20000, readTimeout: 45000 })
+      : await CapacitorHttp.request({
+          url,
+          method: 'POST',
+          headers,
+          data: body,
+          connectTimeout: 20000,
+          readTimeout: 45000,
+        });
+  const parsed = typeof res.data === 'string' ? safeJson(res.data) : res.data;
+  if (!retried && (res.status === 401 || res.status === 403 || isSessionDead(parsed))) {
+    await ensureToken(true);
+    return jwPost<T>(path, body, method, true);
+  }
+  if (res.status >= 400) throw new JwError(`教务处返回 ${res.status}`, 'http_' + res.status);
+  if (!parsed || typeof parsed !== 'object') {
+    throw new JwError('教务处返回了无法解析的数据', 'bad_body');
+  }
+  const b = parsed as JwResp<T>;
   if (b.code !== undefined && b.code !== 200 && b.code !== 0) {
     throw new JwError(b.msg || b.message || `教务处错误 ${b.code}`, 'code_' + b.code);
   }
@@ -486,4 +531,77 @@ export async function getMyGrades(studentId: string): Promise<JwGrades> {
     failingCredits: numOrNull(d?.failingCredits) || 0,
     byTerm,
   };
+}
+
+/* --------------------------- 通知公告（1 系统） --------------------------- */
+
+export type JwNotice = {
+  id: number;
+  title: string;
+  publishTime: string;
+  author?: string;
+  read: boolean;
+  top?: boolean;
+  content?: string;
+};
+
+type RawNotice = {
+  id?: number;
+  msgId?: number;
+  msgTitle?: string;
+  msgPublishTime?: string;
+  markReadStatus?: boolean;
+  marReadStatus?: boolean;
+  topStatus?: number;
+  createUser?: string;
+  title?: string;
+  publishTime?: string;
+  content?: string;
+};
+
+/** 教务处通知正文常把整张长图 base64 内联（单条能到 9MB），
+ *  直接塞进 DOM 会卡住十几秒，这里把 data: 图换成一句提示。 */
+function trimContent(html: string | undefined): string | undefined {
+  if (!html) return html;
+  let out = html.replace(/<img[^>]*src="data:[^"]*"[^>]*>/gi, '<p>（这条通知里有图片，请在教务处查看）</p>');
+  if (out.length > 400000) out = out.slice(0, 400000) + '<p>（正文过长，已截断）</p>';
+  return out;
+}
+
+function normNotice(r: RawNotice): JwNotice {
+  return {
+    id: Number(r.msgId ?? r.id ?? 0),
+    title: String(r.msgTitle ?? r.title ?? '').trim(),
+    publishTime: String(r.msgPublishTime ?? r.publishTime ?? ''),
+    author: r.createUser ? String(r.createUser) : undefined,
+    read: Boolean(r.markReadStatus ?? r.marReadStatus ?? false),
+    top: Number(r.topStatus ?? 0) === 1,
+    content: trimContent(r.content),
+  };
+}
+
+/** 通知公告列表。msgType: '1' 通知公告 / '2' 系统消息 / '3' 发版通知 */
+export async function getNotices(
+  pageNum = 1,
+  pageSize = 20,
+  msgType = '1'
+): Promise<{ total: number; list: JwNotice[] }> {
+  const d = await jwPost<{ total_?: number; list?: RawNotice[] }>(
+    '/api/commonservice/workbenchMsg/queryAllWorkbenchMsg',
+    { msgType, pageSize_: pageSize, pageNum_: pageNum }
+  );
+  return {
+    total: Number(d?.total_ || 0),
+    list: (d?.list || []).map(normNotice).filter((n) => n.title),
+  };
+}
+
+/** 通知详情（正文是富文本 HTML） */
+export async function getNoticeDetail(id: number): Promise<JwNotice> {
+  const d = await jwPost<RawNotice>(
+    `/api/commonservice/commonMsgPublish/findCommonMsgPublishById?id=${id}`,
+    undefined,
+    'get'
+  );
+  return normNotice(d || {});
 }

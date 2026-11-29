@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Flame,
   Megaphone,
-  Play,
   Sparkles,
   Timer,
   TrendingUp,
@@ -29,14 +28,12 @@ export default function HomeView({
   dash,
   onPick,
   onCourse,
-  onReplay,
   onAllDdl,
   onAllAnn,
 }: {
   dash: Dashboard;
   onPick: (a: Assignment) => void;
   onCourse: (id: string) => void;
-  onReplay: () => void;
   onAllDdl: () => void;
   onAllAnn: () => void;
 }) {
@@ -186,55 +183,54 @@ export default function HomeView({
             courses={dash.courses}
             onPick={onPick}
           />
+
+        <div className="section-head" style={{ marginTop: 26 }}>
+          <h2 className="section-title">
+            <Megaphone size={15} style={{ verticalAlign: -2, marginRight: 6 }} />
+            课程通知
+          </h2>
+          <button className="link-btn" onClick={onAllAnn}>
+            查看全部 <ArrowRight size={13} />
+          </button>
+        </div>
+
+        <div className="card side-card">
+          <div className="side-head">
+            <div className="side-title">
+              <Megaphone size={13} /> 最新通知
+            </div>
+            <button className="link-btn" onClick={onAllAnn} style={{ fontSize: 11.5 }}>
+              {dash.announcements.length} 条 <ArrowRight size={12} />
+            </button>
+          </div>
+          {dash.announcements.slice(0, 4).map((n) => (
+            <div key={n.id} className="ann-item">
+              <div className="ann-title">{n.title}</div>
+              <div className="ann-meta">
+                <span
+                  style={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: 2,
+                    background: courseColor(n.course_id, courseMap.get(String(n.course_id))?.color),
+                    display: 'inline-block',
+                  }}
+                />
+                {courseMap.get(String(n.course_id))?.name || '课程'}
+                <span>·</span>
+                {relTime(n.posted_at)}
+              </div>
+            </div>
+          ))}
+          {dash.announcements.length === 0 && (
+            <div className="empty" style={{ padding: '20px 0' }}>
+              暂无通知
+            </div>
+          )}
+        </div>
         </div>
 
         <div className="side-stack">
-          <button className="replay-teaser" onClick={onReplay}>
-            <h4>
-              <Play size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-              录课回看
-            </h4>
-            <p>接入 look.tongji.edu.cn 智慧教学平台，错过或没听懂的课随时重看。</p>
-            <span className="go">
-              打开回看 <ArrowRight size={12} />
-            </span>
-          </button>
-
-          <div className="card side-card">
-            <div className="side-head">
-              <div className="side-title">
-                <Megaphone size={13} /> 最新通知
-              </div>
-              <button className="link-btn" onClick={onAllAnn} style={{ fontSize: 11.5 }}>
-                {dash.announcements.length} 条 <ArrowRight size={12} />
-              </button>
-            </div>
-            {dash.announcements.slice(0, 4).map((n) => (
-              <div key={n.id} className="ann-item">
-                <div className="ann-title">{n.title}</div>
-                <div className="ann-meta">
-                  <span
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 2,
-                      background: courseColor(n.course_id, courseMap.get(String(n.course_id))?.color),
-                      display: 'inline-block',
-                    }}
-                  />
-                  {courseMap.get(String(n.course_id))?.name || '课程'}
-                  <span>·</span>
-                  {relTime(n.posted_at)}
-                </div>
-              </div>
-            ))}
-            {dash.announcements.length === 0 && (
-              <div className="empty" style={{ padding: '20px 0' }}>
-                暂无通知
-              </div>
-            )}
-          </div>
-
           <div className="card side-card">
             <div className="side-head">
               <div className="side-title">
@@ -257,17 +253,6 @@ export default function HomeView({
         </div>
       </div>
 
-      {/* 页面最底下再放一个录播入口：底栏图标偏小，长列表滑到底时这里更好点 */}
-      <button className="replay-foot" onClick={onReplay}>
-        <span className="replay-foot-icon">
-          <Play size={15} fill="currentColor" />
-        </span>
-        <span className="replay-foot-text">
-          <span className="replay-foot-title">录课回看</span>
-          <span className="replay-foot-sub">错过或没听懂的课，随时回看</span>
-        </span>
-        <ArrowRight size={15} className="replay-foot-arrow" />
-      </button>
     </div>
   );
 }

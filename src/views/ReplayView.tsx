@@ -135,7 +135,7 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
                 data-variant="primary"
                 onClick={() => void openReplay(url)}
               >
-                <MonitorPlay size={14} /> {autoOpened ? '再打开一次' : '打开录课平台'}
+                <MonitorPlay size={14} /> 打开录课平台
               </button>
               <div className="native-launch-url">{url}</div>
             </div>

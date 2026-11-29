@@ -13,15 +13,18 @@ import {
   getCurrentCalendar,
   getFullTimetable,
   getMyGrades,
+  getNotices,
+  getNoticeDetail,
   getSessionUser,
   type CalendarInfo,
   type ClassNode,
   type ClassSlot,
   type JwGrades,
+  type JwNotice,
   type JwUser,
 } from './jwApi';
 
-export type { CalendarInfo, ClassNode, ClassSlot, JwGrades, JwUser };
+export type { CalendarInfo, ClassNode, ClassSlot, JwGrades, JwNotice, JwUser };
 export { JwError } from './jwApi';
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -118,4 +121,14 @@ export async function loadGrades(): Promise<JwGrades> {
     return getMyGrades(me.uid);
   }
   return req<JwGrades>('/api/jw/grades');
+}
+
+export async function loadNotices(page = 1, size = 20): Promise<{ total: number; list: JwNotice[] }> {
+  if (isNative()) return getNotices(page, size);
+  return req<{ total: number; list: JwNotice[] }>(`/api/jw/notices?page=${page}&size=${size}`);
+}
+
+export async function loadNoticeDetail(id: number): Promise<JwNotice> {
+  if (isNative()) return getNoticeDetail(id);
+  return req<JwNotice>(`/api/jw/notice/${id}`);
 }

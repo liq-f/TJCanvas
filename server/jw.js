@@ -47,30 +47,37 @@ export function clearJwSession() {
   saveConfig({ jw: { token: '', cookie: '', savedAt: 0 } });
 }
 
-async function jwGet(path) {
+async function jwPost(path, body, method = 'post') {
   const cfg = getConfig();
   if (!cfg.jw?.token) throw new JwError('还没有教务处会话，请先登录', 'no_session');
   const sep = path.includes('?') ? '&' : '?';
   const url = `${JW_BASE}${path}${sep}_t=${Date.now()}`;
-  const res = await fetch(url, { headers: authHeaders() });
+  const res = await fetch(url, {
+    method: method === 'get' ? 'GET' : 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json;charset=UTF-8' },
+    body: method === 'get' ? undefined : JSON.stringify(body ?? {}),
+  });
   const text = await res.text();
-  let body = null;
+  let parsed = null;
   try {
-    body = JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
-    body = null;
+    parsed = null;
   }
   if (res.status === 401 || res.status === 403) {
     clearJwSession();
     throw new JwError('教务处会话已失效，请重新登录', 'session_dead');
   }
   if (!res.ok) throw new JwError(`教务处返回 ${res.status}`, 'http_' + res.status);
-  if (!body || typeof body !== 'object') throw new JwError('教务处返回了无法解析的数据', 'bad_body');
-  if (body.code !== undefined && body.code !== 200 && body.code !== 0) {
-    throw new JwError(body.msg || body.message || `教务处错误 ${body.code}`, 'code_' + body.code);
+  if (!parsed || typeof parsed !== 'object') throw new JwError('教务处返回了无法解析的数据', 'bad_body');
+  if (parsed.code !== undefined && parsed.code !== 200 && parsed.code !== 0) {
+    throw new JwError(parsed.msg || parsed.message || `教务处错误 ${parsed.code}`, 'code_' + parsed.code);
   }
-  return body.data;
+  return parsed.data;
 }
+
+/** GET 只是 jwPost 的薄封装（同一套鉴权/重试/错误处理） */
+const jwGet = (path) => jwPost(path, undefined, 'get');
 
 /* ------------------------------ 归一化 ------------------------------ */
 
@@ -173,3 +180,47 @@ export const jw = {
   grades: (studentId) =>
     jwGet(`/api/scoremanagementservice/scoreGrades/queryMyGrades?studentId=${encodeURIComponent(studentId)}`),
 };
+
+/* ----------------------------- 通知公告 ----------------------------- */
+
+/** 教务处通知正文常把整张长图 base64 内联（单条能到 9MB），
+ *  直接塞进 DOM 会卡住十几秒，这里把 data: 图换成一句提示。 */
+function trimContent(html) {
+  if (!html) return html;
+  let out = html.replace(/<img[^>]*src="data:[^"]*"[^>]*>/gi, '<p>（这条通知里有图片，请在教务处查看）</p>');
+  if (out.length > 400000) out = out.slice(0, 400000) + '<p>（正文过长，已截断）</p>';
+  return out;
+}
+
+function normNotice(r = {}) {
+  return {
+    id: Number(r.msgId ?? r.id ?? 0),
+    title: String(r.msgTitle ?? r.title ?? '').trim(),
+    publishTime: String(r.msgPublishTime ?? r.publishTime ?? ''),
+    author: r.createUser ? String(r.createUser) : undefined,
+    read: Boolean(r.markReadStatus ?? r.marReadStatus ?? false),
+    top: Number(r.topStatus ?? 0) === 1,
+    content: trimContent(r.content),
+  };
+}
+
+export async function notices(page = 1, size = 20, msgType = '1') {
+  const d = await jwPost('/api/commonservice/workbenchMsg/queryAllWorkbenchMsg', {
+    msgType,
+    pageSize_: Number(size) || 20,
+    pageNum_: Number(page) || 1,
+  });
+  return {
+    total: Number(d?.total_ || 0),
+    list: (d?.list || []).map(normNotice).filter((n) => n.title),
+  };
+}
+
+export async function noticeDetail(id) {
+  const d = await jwPost(
+    `/api/commonservice/commonMsgPublish/findCommonMsgPublishById?id=${id}`,
+    undefined,
+    'get'
+  );
+  return normNotice(d || {});
+}
