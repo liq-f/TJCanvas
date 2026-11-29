@@ -956,6 +956,7 @@ a {
 }
 
 .ddl-name {
+  display: block;
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -1047,6 +1048,11 @@ a {
 .due-chip[data-u="none"] {
   background: var(--surface-2);
   color: var(--ink-4);
+}
+.due-chip[data-u="done"] {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: transparent;
 }
 
 /* ============================================================
@@ -2604,6 +2610,42 @@ a {
     gap: 10px;
   }
 
+  /* 待办条目：右侧日期与剩余时间改成上下两行，避免长作业名被挤到换行/重叠 */
+  .ddl-body {
+    padding: 11px 10px 11px 12px;
+  }
+
+  .ddl-name {
+    font-size: 13px;
+  }
+
+  .ddl-meta {
+    font-size: 10.5px;
+    gap: 5px;
+    margin-top: 4px;
+  }
+
+  .ddl-right {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 11px 0 6px;
+  }
+
+  .ddl-right .subtle {
+    font-size: 10px !important;
+    min-width: 0 !important;
+    color: var(--ink-4);
+  }
+
+  .ddl-right .due-chip {
+    height: 21px;
+    padding: 0 7px;
+    font-size: 10.5px;
+    border-radius: 6px;
+  }
+
   /* 手机单列时卡片不再需要撑高，否则中间会空一大块 */
   .course-card {
     min-height: 0;
@@ -2991,218 +3033,6 @@ a {
    timetable · 课表
    ============================================================ */
 
-.tt-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.tt-week {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tt-nav {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: var(--bg-elev);
-  color: var(--ink-2);
-  transition: background 0.14s, border-color 0.14s;
-}
-
-.tt-nav:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-}
-
-.tt-nav:disabled {
-  opacity: 0.36;
-}
-
-.tt-week-num {
-  font-size: 15px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tt-now {
-  font-size: 9.5px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  letter-spacing: 0.02em;
-}
-
-.tt-week-sub {
-  font-size: 10.5px;
-  color: var(--ink-4);
-  margin-top: 1px;
-}
-
-.tt-today {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-}
-
-.tt-refresh {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: var(--bg-elev);
-  color: var(--ink-3);
-}
-
-.tt-refresh:hover {
-  color: var(--ink-1);
-  background: var(--surface-2);
-}
-
-.tt-stale {
-  font-size: 11px;
-  color: var(--warn);
-  background: var(--warn-soft);
-  padding: 7px 11px;
-  border-radius: 8px;
-  margin-bottom: 10px;
-}
-
-.tt-wrap {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-elev);
-  overflow: hidden;
-  box-shadow: var(--shadow-1);
-}
-
-.tt-grid {
-  display: grid;
-  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
-  grid-auto-rows: minmax(52px, auto);
-  gap: 1px;
-  background: var(--line-soft);
-  position: relative;
-}
-
-.tt-corner {
-  grid-column: 1;
-  grid-row: 1;
-  background: var(--bg-elev);
-  display: grid;
-  place-items: center;
-  font-size: 9.5px;
-  color: var(--ink-4);
-  letter-spacing: 0.02em;
-}
-
-.tt-dow {
-  grid-row: 1;
-  background: var(--bg-elev);
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 640;
-  color: var(--ink-3);
-  padding: 9px 2px;
-}
-
-.tt-dow[data-today='true'] {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.tt-node {
-  grid-column: 1;
-  background: var(--bg-elev);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 3px 2px;
-}
-
-.tt-node-n {
-  font-size: 12px;
-  font-weight: 680;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.tt-node-t {
-  font-size: 8px;
-  color: var(--ink-4);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  white-space: nowrap;
-}
-
-.tt-cell {
-  background: var(--bg-elev);
-  position: relative;
-}
-
-.tt-cell[data-today='true'] {
-  background: color-mix(in srgb, var(--accent) 3%, var(--bg-elev));
-}
-
-.tt-course {
-  margin: 3px;
-  padding: 6px 7px;
-  border-radius: 8px;
-  border-left: 3px solid transparent;
-  font-size: 11px;
-  line-height: 1.4;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  z-index: 1;
-  min-height: 0;
-}
-
-.tt-course-name {
-  font-weight: 640;
-  letter-spacing: -0.01em;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-all;
-}
-
-.tt-course-room,
-.tt-course-t {
-  font-size: 9.5px;
-  opacity: 0.78;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tt-foot {
-  margin-top: 12px;
-  font-size: 11px;
-  text-align: center;
-}
 
 @media (max-width: 820px) {
   .dist-bars {
@@ -3228,45 +3058,6 @@ a {
     padding-left: 13px;
   }
 
-  .tt-grid {
-    grid-template-columns: 38px repeat(7, minmax(0, 1fr));
-    grid-auto-rows: minmax(46px, auto);
-  }
-
-  .tt-corner {
-    font-size: 8.5px;
-  }
-
-  .tt-dow {
-    font-size: 10px;
-    padding: 7px 1px;
-  }
-
-  .tt-node-t {
-    display: none;
-  }
-
-  .tt-node-n {
-    font-size: 11px;
-  }
-
-  .tt-course {
-    margin: 2px;
-    padding: 4px 4px;
-    border-radius: 6px;
-    border-left-width: 2px;
-    font-size: 9.5px;
-    line-height: 1.35;
-  }
-
-  .tt-course-room,
-  .tt-course-t {
-    display: none;
-  }
-
-  .tt-week-num {
-    font-size: 14px;
-  }
 }
 
 /* ============================================================
@@ -3507,111 +3298,421 @@ a {
   opacity: 0.5;
 }
 
+
 /* ============================================================
-   课表：手机上改成按天列表（7 列网格在 390px 下每列只有 44px，
-   中文课名根本放不下，列表可读性高得多）
+   课表（参照常见课程表 App：左侧节次时间、右侧七天网格、实心色块）
    ============================================================ */
 
-.tt-list {
-  display: none;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 4px;
+.tt-page {
+  --tt-time-col: 54px;
+  --tt-row: 58px;
 }
 
-.tt-day {
+.tt-page-name {
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  color: var(--ink-1);
+  margin-bottom: 8px;
+}
+
+.tt-head {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.tt-day-head {
+.tt-head-main {
+  min-width: 0;
+}
+
+.tt-title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 7px;
-  padding-left: 2px;
+  font-size: 21px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  color: var(--ink-1);
 }
 
-.tt-day-name {
-  font-size: 12.5px;
-  font-weight: 660;
-  color: var(--ink-2);
+.tt-tag {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink-3);
   letter-spacing: 0.01em;
 }
 
-.tt-day[data-today='true'] .tt-day-name {
+.tt-tag[data-now='true'] {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
-.tt-day-count {
-  font-size: 10.5px;
+.tt-sub {
+  margin-top: 3px;
+  font-size: 12px;
   color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
 }
 
-.tt-card {
+.tt-actions {
   display: flex;
-  align-items: stretch;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--line-soft);
-  border-left: 3px solid transparent;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tt-nav,
+.tt-refresh {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
   background: var(--bg-elev);
+  color: var(--ink-2);
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 
-.tt-day[data-today='true'] .tt-card {
-  background: color-mix(in srgb, var(--accent) 3%, var(--bg-elev));
+.tt-nav:hover:not(:disabled),
+.tt-refresh:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink-1);
 }
 
-.tt-card-time {
+.tt-nav:disabled,
+.tt-refresh:disabled {
+  opacity: 0.34;
+}
+
+.tt-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  margin-left: 2px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 640;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tt-today {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 640;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tt-stale {
+  font-size: 11px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  padding: 7px 11px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.tt-empty {
+  font-size: 12px;
+  color: var(--ink-4);
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.tt-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-1);
+}
+
+.tt-grid {
+  display: grid;
+  grid-template-columns: var(--tt-time-col) repeat(7, minmax(0, 1fr));
+  grid-auto-rows: var(--tt-row);
+  gap: 0;
+  min-width: 100%;
+  position: relative;
+}
+
+.tt-corner {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 620;
+  color: var(--ink-4);
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+}
+
+.tt-dow {
+  grid-row: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-width: 66px;
-  font-size: 10.5px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
+  gap: 1px;
+  padding: 6px 1px;
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
 }
 
-.tt-card-node {
+.tt-dow:last-of-type {
+  border-right: 0;
+}
+
+.tt-dow-n {
+  font-size: 12px;
+  font-weight: 660;
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
+}
+
+.tt-dow-d {
   font-size: 9.5px;
   color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
 }
 
-.tt-card-body {
-  flex: 1;
-  min-width: 0;
+.tt-dow[data-today='true'] {
+  background: var(--accent-soft);
+}
+
+.tt-dow[data-today='true'] .tt-dow-n {
+  color: var(--accent);
+}
+
+.tt-dow[data-today='true'] .tt-dow-d {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.tt-time {
+  grid-column: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 0;
+  padding: 2px 0;
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.28;
 }
 
-.tt-card-name {
-  font-size: 13.5px;
-  font-weight: 620;
+.tt-time-n {
+  font-size: 12px;
+  font-weight: 660;
+  color: var(--ink-2);
+}
+
+.tt-time-b,
+.tt-time-e {
+  font-size: 8.5px;
+  color: var(--ink-4);
+  letter-spacing: -0.02em;
+}
+
+.tt-cell {
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.tt-cell[data-today='true'] {
+  background: color-mix(in srgb, var(--accent) 3%, transparent);
+}
+
+.tt-course {
+  margin: 3px;
+  padding: 6px 7px;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+  z-index: 1;
+  min-height: 0;
+  box-shadow: 0 1px 2px rgba(20, 24, 40, 0.07);
+}
+
+.tt-course-name {
+  font-size: 11.5px;
+  font-weight: 660;
+  line-height: 1.3;
   letter-spacing: -0.01em;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 只有一节高的格子放不下老师/教室，优先保证课名完整 */
+.tt-course[data-span='1'] .tt-course-name {
+  -webkit-line-clamp: 2;
+}
+
+.tt-course[data-span='2'] .tt-course-name {
+  -webkit-line-clamp: 4;
+}
+
+.tt-course-t {
+  font-size: 9.5px;
+  line-height: 1.35;
+  opacity: 0.82;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tt-card-meta {
-  font-size: 11px;
-  color: var(--ink-3);
+.tt-course-room {
+  font-size: 9.5px;
+  line-height: 1.32;
+  opacity: 0.78;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-all;
+}
+
+.tt-foot {
+  margin-top: 12px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--ink-4);
 }
 
 @media (max-width: 820px) {
-  .tt-wrap {
-    display: none;
+  .tt-page {
+    --tt-time-col: 32px;
+    --tt-row: 52px;
   }
 
-  .tt-list {
-    display: flex;
+  .tt-head {
+    margin-bottom: 11px;
+  }
+
+  .tt-page-name {
+    font-size: 17px;
+    margin-bottom: 7px;
+  }
+
+  .tt-title {
+    font-size: 17px;
+  }
+
+  .tt-tag {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .tt-sub {
+    font-size: 11px;
+  }
+
+  .tt-nav,
+  .tt-refresh {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .tt-back {
+    min-height: 26px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .tt-scroll {
+    border-radius: 12px;
+  }
+
+  .tt-grid {
+    grid-template-columns: var(--tt-time-col) repeat(7, minmax(0, 1fr));
+  }
+
+  .tt-time-n {
+    font-size: 10px;
+  }
+
+  .tt-time-b,
+  .tt-time-e {
+    font-size: 7px;
+  }
+
+  .tt-course {
+    padding: 3px 3px;
+  }
+
+  .tt-course-name {
+    font-size: 9.5px;
+    line-height: 1.26;
+  }
+
+  .tt-dow {
+    padding: 5px 0;
+  }
+
+  .tt-dow-n {
+    font-size: 11px;
+  }
+
+  .tt-dow-d {
+    font-size: 8.5px;
+  }
+
+  .tt-time-n {
+    font-size: 10.5px;
+  }
+
+  .tt-time-b,
+  .tt-time-e {
+    font-size: 7.5px;
+  }
+
+  .tt-course {
+    margin: 2px;
+    padding: 4px 4px;
+    border-radius: 7px;
+  }
+
+  .tt-course-name {
+    -webkit-line-clamp: 6;
+  }
+
+  .tt-course-t {
+    font-size: 8px;
+  }
+
+  .tt-course-room {
+    font-size: 8px;
+    -webkit-line-clamp: 3;
+  }
+
+  .tt-foot {
+    font-size: 10.5px;
+    margin-top: 10px;
   }
 }

@@ -22,7 +22,7 @@ import {
   type GpaScale,
   type GradeRow,
 } from '../lib/grades';
-import { loadGrades, loginJw, type JwGrades } from '../lib/jwClient';
+import { jwStatus, loadGrades, loginJw, type JwGrades } from '../lib/jwClient';
 import type { Dashboard } from '../lib/api';
 
 export default function GradesView({
@@ -45,7 +45,14 @@ export default function GradesView({
       const r = await loadGradeRows();
       setRows(r);
       setReady(true);
+      // 第一次进成绩页（本地还没有记录）时，如果教务处已授权就直接拉一次，
+      // 省得同学还要自己点一下「从教务处导入」。
+      if (!r.length) {
+        const st = await jwStatus().catch(() => ({ token: false }));
+        if (st.token) void importFromJw();
+      }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const persist = useCallback((next: GradeRow[]) => {
@@ -127,7 +134,9 @@ export default function GradesView({
       // 同名课程以教务处为准，其余手动录入的保留
       const byName = new Map(rows.map((r) => [r.name.trim(), r]));
       for (const item of incoming) byName.set(item.name.trim(), item);
-      const merged = [...byName.values()];
+      const merged = [...byName.values()].sort((a, b) =>
+        (b.term || '').localeCompare(a.term || '', 'zh-Hans-CN')
+      );
       persist(merged);
       setMsg(`已从教务处导入 ${incoming.length} 门成绩`);
     } catch (e) {

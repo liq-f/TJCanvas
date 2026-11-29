@@ -82,7 +82,15 @@ export default function HomeView({
     <div className="fade-in">
       <div className="hero">
         {focus ? (
-          <FocusCard a={focus} courseName={courseMap.get(String(focus.course_id))?.name} color={courseColor(focus.course_id, courseMap.get(String(focus.course_id))?.color)} onOpen={() => onPick(focus)} />
+          <FocusCard
+            a={focus}
+            courseName={(() => {
+              const c = courseMap.get(String(focus.course_id));
+              return c ? splitCourseName(c.name, c.course_code).name : undefined;
+            })()}
+            color={courseColor(focus.course_id, courseMap.get(String(focus.course_id))?.color)}
+            onOpen={() => onPick(focus)}
+          />
         ) : (
           <div className="focus">
             <div className="focus-label">

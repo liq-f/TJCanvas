@@ -17,6 +17,7 @@ import type {
 } from './api';
 import { buildDemo } from './demo';
 import { clearJwSession } from './jwApi';
+import { isDone } from './format';
 import { CANVAS_ORIGIN, tjAuth, type CookieMap } from './tjAuth';
 
 export const CANVAS_BASE = 'https://canvas.tongji.edu.cn';
@@ -484,7 +485,8 @@ async function setSavedUsername(name: string | null): Promise<void> {
 export function computeStats(dash: Omit<Dashboard, 'stats' | 'generated_at'>): Dashboard['stats'] {
   const DAY = 86400_000;
   const t = Date.now();
-  const withDue = dash.assignments.filter((a) => a.due_at);
+  // 已提交/已批改的作业不该再算进「逾期」「负载」，否则首页数字会虚高
+  const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
   const ms = (a: Assignment) => new Date(a.due_at as string).getTime();
 
   const upcoming = withDue.filter((a) => ms(a) > t - DAY).sort((a, b) => ms(a) - ms(b));

@@ -13,9 +13,16 @@ import {
   splitCourseName,
 } from '../lib/format';
 
-export function DueChip({ due }: { due: string | null }) {
+export function DueChip({ due, done }: { due: string | null; done?: boolean }) {
   const u = urgency(due);
   const ms = msLeft(due);
+  if (done) {
+    return (
+      <span className="due-chip" data-u="done">
+        <Check size={11} /> 已提交
+      </span>
+    );
+  }
   if (ms === null) {
     return (
       <span className="due-chip" data-u="none">
@@ -71,11 +78,11 @@ export function DdlItem({
               <span>{a.points_possible} 分</span>
             </>
           )}
-          {done && (
+          {done && a.submission?.score !== null && a.submission?.score !== undefined && (
             <>
               <span className="sep" />
-              <span style={{ color: 'var(--ok)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                <Check size={11} /> 已提交
+              <span style={{ color: 'var(--ok)', fontWeight: 650 }}>
+                得 {Number(a.submission.score)}
               </span>
             </>
           )}
@@ -88,7 +95,7 @@ export function DdlItem({
         >
           {fmtDateTime(a.due_at)}
         </span>
-        <DueChip due={a.due_at} />
+        <DueChip due={a.due_at} done={done} />
       </span>
     </button>
   );

@@ -15,6 +15,7 @@ import {
   Info,
 } from 'lucide-react';
 import { api, type AppConfig, type Dashboard } from './lib/api';
+import { isDone } from './lib/format';
 import HomeView from './views/HomeView';
 import CoursesView from './views/CoursesView';
 import CourseDetailView from './views/CourseDetailView';
@@ -151,10 +152,11 @@ export default function App() {
     }
   }, [load]);
 
+  // 逾期只算还没交的；已提交/已批改的过期作业不该在底栏一直亮红点
   const overdue = useMemo(
     () =>
       (dash?.assignments || []).filter(
-        (a) => a.due_at && new Date(a.due_at).getTime() < Date.now()
+        (a) => a.due_at && new Date(a.due_at).getTime() < Date.now() && !isDone(a)
       ).length,
     [dash]
   );
@@ -289,7 +291,9 @@ export default function App() {
             <LoadingSkeleton />
           ) : (
             <>
-              {route.name !== 'settings' && route.name !== 'replay' && (
+              {route.name !== 'settings' &&
+                route.name !== 'replay' &&
+                route.name !== 'timetable' && (
                 <div className="topbar">
                   <div>
                     <h1 className="greet">
@@ -301,8 +305,6 @@ export default function App() {
                         '我的课程'
                       ) : route.name === 'grades' ? (
                         '成绩'
-                      ) : route.name === 'timetable' ? (
-                        '我的课表'
                       ) : route.name === 'calendar' ? (
                         '日程与截止'
                       ) : (
@@ -316,8 +318,6 @@ export default function App() {
                         ? `共 ${dash?.courses.length || 0} 门课程在修`
                         : route.name === 'grades'
                         ? '按学分加权计算，仅供参考'
-                        : route.name === 'timetable'
-                        ? '来自教务处 · 每周自动同步'
                         : ''}
                     </div>
                   </div>

@@ -5,6 +5,12 @@ import { buildDemo } from './demo.js';
 const DAY = 86400_000;
 
 /** 归一化 Canvas 课程对象 */
+/** 已提交/已批改的作业（与前端 isDone 保持一致） */
+function isDone(a) {
+  const ws = a && a.submission && a.submission.workflow_state;
+  return ws === 'submitted' || ws === 'graded' || ws === 'pending_review';
+}
+
 function normCourse(c) {
   const teacher =
     (c.teachers && c.teachers[0] && c.teachers[0].display_name) || c.teacher || '';
@@ -145,7 +151,7 @@ export async function buildDashboard() {
 /** 统计信息：DDL 分布、周负载 */
 export function computeStats(dash) {
   const t = Date.now();
-  const withDue = dash.assignments.filter((a) => a.due_at);
+  const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
   const upcoming = withDue
     .filter((a) => new Date(a.due_at).getTime() > t - DAY)
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at));

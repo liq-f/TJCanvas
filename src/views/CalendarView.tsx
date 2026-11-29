@@ -16,6 +16,7 @@ export default function CalendarView({
 }) {
   const [offset, setOffset] = useState(0); // 以周为单位
   const [selected, setSelected] = useState<string | null>(null);
+  const [showDone, setShowDone] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
 
   // 手机上日历可横向滚动，回到本周时自动把今天滚到中间
@@ -63,6 +64,7 @@ export default function CalendarView({
   }, [selected, dash.assignments]);
 
   const noDue = dash.assignments.filter((a) => !a.due_at && !isDone(a));
+  const doneCount = dash.assignments.filter((a) => isDone(a)).length;
 
   return (
     <div className="fade-in">
@@ -155,8 +157,18 @@ export default function CalendarView({
         <h2 className="section-title">
           全部待办 <span className="count">{dash.assignments.filter((a) => !isDone(a)).length}</span>
         </h2>
+        {doneCount > 0 && (
+          <button className="link-btn" onClick={() => setShowDone((v) => !v)}>
+            {showDone ? '隐藏已提交' : `显示已提交的 ${doneCount} 项`}
+          </button>
+        )}
       </div>
-      <DdlGroups assignments={dash.assignments} courses={dash.courses} onPick={onPick} />
+      <DdlGroups
+        assignments={dash.assignments}
+        courses={dash.courses}
+        onPick={onPick}
+        hideDone={!showDone}
+      />
 
       {noDue.length > 0 && (
         <div style={{ marginTop: 22 }}>
