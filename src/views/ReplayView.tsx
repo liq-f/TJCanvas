@@ -30,12 +30,17 @@ async function openReplay(target: string) {
   window.open(target, '_blank', 'noopener');
 }
 
+/** 只在本次运行里自动打开一次，用户返回后不会又被弹走 */
+let autoOpenedOnce = false;
+
 const FALLBACK_URL =
   'https://look.tongji.edu.cn/education/?tenant_code=222#/home?menu_code=C-wdkc,-1';
 
 export default function ReplayView({ dash }: { dash: Dashboard | null }) {
   const native = isNative();
   const [url, setUrl] = useState(FALLBACK_URL);
+  /** 原生端：本次 App 运行中是否已经自动打开过一次 */
+  const [autoOpened, setAutoOpened] = useState(autoOpenedOnce);
   const [note, setNote] = useState('');
   const [nonce, setNonce] = useState(0);
   const [frameKey, setFrameKey] = useState(0);
@@ -72,6 +77,18 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
     setFrameKey((k) => k + 1);
   };
 
+  // 原生端进入这个页面就直接把录课平台推到前台。
+  // 之前的实现只放了一个按钮，点「录课回看」看着像没反应，所以改成自动打开。
+  useEffect(() => {
+    if (!native || autoOpened) return;
+    const t = window.setTimeout(() => {
+      autoOpenedOnce = true;
+      setAutoOpened(true);
+      void openReplay(url);
+    }, 260);
+    return () => window.clearTimeout(t);
+  }, [native, url, autoOpened]);
+
   const lessons = useMemo(() => dash?.replay || [], [dash]);
 
   return (
@@ -107,18 +124,18 @@ export default function ReplayView({ dash }: { dash: Dashboard | null }) {
               <div className="native-launch-icon">
                 <MonitorPlay size={26} />
               </div>
-              <h3>在 App 里直接看录播</h3>
+              <h3>{autoOpened ? '录课平台已打开' : '正在打开录课平台…'}</h3>
               <p>
-                点下方按钮会在 App 内打开 look.tongji.edu.cn。
-                你已经在 App 里登录过统一身份认证，播放器会直接带着会话进入，
+                会在 App 内直接进入 look.tongji.edu.cn，带着你已经登录的会话，
                 不需要再输一次密码；会话过期时会自动用保存的学号密码重新登录。
+                看完按左上角返回即可回到这里。
               </p>
               <button
                 className="btn"
                 data-variant="primary"
                 onClick={() => void openReplay(url)}
               >
-                <MonitorPlay size={14} /> 打开录课平台
+                <MonitorPlay size={14} /> {autoOpened ? '再打开一次' : '打开录课平台'}
               </button>
               <div className="native-launch-url">{url}</div>
             </div>

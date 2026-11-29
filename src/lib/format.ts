@@ -119,26 +119,64 @@ export function relTime(s: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-/** 稳定的课程配色（无后端颜色时使用） */
-const PALETTE = [
-  '#4C6EF5',
-  '#E8590C',
-  '#7048E8',
-  '#0CA678',
-  '#1098AD',
-  '#C2255C',
-  '#D6336C',
-  '#5F3DC4',
-  '#2B8A3E',
-  '#E67700',
-];
+/**
+ * 课程配色：用黄金角在色环上撒点。
+ *
+ * 以前是 12 色数组循环取色，课程数一超过 12，第 1 门和第 13 门就撞成
+ * 同一个颜色（实测「光学」和「国际交流英语视听说1」都是同一个粉色）。
+ * 黄金角 137.508° 保证任意数量的课程都尽量分散，且顺序稳定：
+ * 同一门课在任何页面都是同一个颜色。
+ */
+const GOLDEN_ANGLE = 137.508;
 
-export function courseColor(id: number | string, given?: string | null): string {
-  if (given) return given;
-  const s = String(id);
+export function paletteAt(i: number): string {
+  const hue = (i * GOLDEN_ANGLE) % 360;
+  const sat = 58 + ((i * 7) % 3) * 8; // 58 / 66 / 74 三档
+  // 亮度也交替：色环上离得近的两门课（如「大学物理」和「大学物理实验」）
+  // 靠深浅再拉开一档，格子里一眼能分清。
+  const light = i % 2 === 0 ? 40 : 52;
+  return `hsl(${hue.toFixed(1)} ${sat}% ${light}%)`;
+}
+
+/** 课程色板（给需要 hex 的地方用，例如图表） */
+export const COURSE_PALETTE = Array.from({ length: 12 }, (_, i) => paletteAt(i));
+
+/**
+ * 课程 → 颜色的登记表。
+ *
+ * App 拿到课程列表时按 id 升序登记一次，每门课占一个色位；
+ * 课程详情的通知、课表格子、首页课程速览都用这一份，
+ * 因此同一个课名在任何地方都是同一个颜色。
+ */
+let COURSE_ORDER: string[] = [];
+
+export function registerCourseColors(
+  courses: { id: number | string; color?: string | null }[]
+): void {
+  COURSE_ORDER = [...courses]
+    .map((c) => String(c.id))
+    .sort((a, b) => {
+      const na = Number(a);
+      const nb = Number(b);
+      if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+      return a.localeCompare(b);
+    });
+}
+
+/**
+ * 课程 → 颜色。
+ *
+ * **不采用 Canvas 自带的 course.color**：它那套默认色只有几种，
+ * 多门课常常拿到同一个粉色，在课表和通知里就会撞色（用户反馈过）。
+ * `given` 参数保留只为兼容旧调用点，不参与取色。
+ */
+export function courseColor(id: number | string, _given?: string | null): string {
+  const key = String(id);
+  const idx = COURSE_ORDER.indexOf(key);
+  if (idx >= 0) return paletteAt(idx);
   let h = 0;
-  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 9973;
-  return PALETTE[h % PALETTE.length];
+  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) % 9973;
+  return paletteAt(h);
 }
 
 export function hexAlpha(hex: string, alpha: number): string {
@@ -183,4 +221,50 @@ export function splitCourseName(name?: string, code?: string): { name: string; c
   // 课程号与名字完全相同，又没有可剥的尾部，就干脆不显示课程号
   if (c && c === n) return { name: n, code: '' };
   return { name: n, code: c };
+}
+
+/* ------------------------------------------------------------------ */
+/*  课程色的浅色版本（课表格子用：浅底 + 深字，明暗主题下都清楚）        */
+/* ------------------------------------------------------------------ */
+
+function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const h6 = hex.replace('#', '');
+  const full = h6.length === 3 ? h6.split('').map((c) => c + c).join('') : h6;
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+/** 解析 `#rrggbb` 或 `hsl(h s% l%)`，返回色相与饱和度 */
+function hueSat(color: string): { h: number; s: number; l: number } {
+  const m = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(color.trim());
+  if (m) {
+    return { h: Math.round(Number(m[1])), s: Math.round(Number(m[2])), l: Math.round(Number(m[3])) };
+  }
+  const { h, s, l } = hexToHsl(color);
+  return { h, s, l };
+}
+
+/** 把课程主色变成课表格子的「浅底 + 深字」一对颜色 */
+export function softPair(hex: string): { bg: string; fg: string } {
+  const { h, s, l } = hueSat(hex);
+  const sat = Math.min(72, Math.max(38, s));
+  const bgL = l >= 48 ? 89 : 83;
+  return {
+    bg: `hsl(${h} ${sat}% ${bgL}%)`,
+    fg: `hsl(${h} ${Math.min(64, sat + 6)}% 26%)`,
+  };
 }

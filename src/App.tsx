@@ -4,29 +4,29 @@ import {
   BookOpen,
   GraduationCap,
   Video,
-  CalendarDays,
   CalendarRange,
   Settings as SettingsIcon,
   RefreshCw,
   Search,
-  Inbox,
+  Megaphone,
   X,
   ExternalLink,
   Info,
 } from 'lucide-react';
 import { api, type AppConfig, type Assignment, type Dashboard } from './lib/api';
-import { isDone } from './lib/format';
+import { isDone, registerCourseColors } from './lib/format';
 import { applyTheme } from './lib/theme';
 import HomeView from './views/HomeView';
 import CoursesView from './views/CoursesView';
 import CourseDetailView from './views/CourseDetailView';
 import GradesView from './views/GradesView';
 import ReplayView from './views/ReplayView';
-import CalendarView from './views/CalendarView';
+import AnnouncementsView from './views/AnnouncementsView';
 import TimetableView from './views/TimetableView';
 import SettingsView from './views/SettingsView';
 import LoginModal from './views/LoginModal';
 import AssignmentModal from './views/AssignmentModal';
+import { DdlGroups } from './components/Ddl';
 
 export type Route =
   | { name: 'home' }
@@ -35,7 +35,8 @@ export type Route =
   | { name: 'grades' }
   | { name: 'timetable' }
   | { name: 'replay' }
-  | { name: 'calendar' }
+  | { name: 'announce' }
+  | { name: 'ddl' }
   | { name: 'settings' };
 
 function parseHash(): Route {
@@ -53,8 +54,10 @@ function parseHash(): Route {
       return { name: 'timetable' };
     case 'replay':
       return { name: 'replay' };
-    case 'calendar':
-      return { name: 'calendar' };
+    case 'announce':
+      return { name: 'announce' };
+    case 'ddl':
+      return { name: 'ddl' };
     case 'settings':
       return { name: 'settings' };
     default:
@@ -67,13 +70,13 @@ const NAV = [
   { key: 'courses', label: '课程', icon: BookOpen, group: '学习' },
   { key: 'timetable', label: '课表', icon: CalendarRange, group: '学习' },
   { key: 'grades', label: '成绩', icon: GraduationCap, group: '学习' },
-  { key: 'calendar', label: '日历', icon: CalendarDays, group: '学习' },
+  { key: 'announce', label: '通知', icon: Megaphone, group: '学习' },
   { key: 'replay', label: '录课回看', icon: Video, group: '资源' },
   { key: 'settings', label: '设置', icon: SettingsIcon, group: '资源' },
 ] as const;
 
-/** 手机底栏只放最常用的 5 个，其余从首页卡片/设置进入 */
-const TAB_KEYS = ['home', 'courses', 'timetable', 'grades', 'calendar'];
+/** 手机底栏：总览 / 课程 / 课表 / 成绩 / 通知 / 录播 */
+const TAB_KEYS = ['home', 'courses', 'timetable', 'grades', 'announce', 'replay'];
 
 export default function App() {
   const [route, setRoute] = useState<Route>(parseHash);
@@ -99,7 +102,8 @@ export default function App() {
       timetable: '#/timetable',
       grades: '#/grades',
       replay: '#/replay',
-      calendar: '#/calendar',
+      announce: '#/announce',
+      ddl: '#/ddl',
       settings: '#/settings',
     };
     location.hash = r.name === 'course' ? `#/course/${r.id}` : map[r.name];
@@ -112,6 +116,8 @@ export default function App() {
       const [c, d] = await Promise.all([api.config(), api.dashboard()]);
       setConfig(c);
       setDash(d);
+      // 课程配色按稳定顺序登记，保证同一门课全站同色、不同课不撞色
+      registerCourseColors(d.courses);
       setError('');
     } catch (e) {
       setError((e as Error).message);
@@ -314,8 +320,10 @@ export default function App() {
                         '我的课程'
                       ) : route.name === 'grades' ? (
                         '成绩'
-                      ) : route.name === 'calendar' ? (
-                        '日程与截止'
+                      ) : route.name === 'announce' ? (
+                        '通知公告'
+                      ) : route.name === 'ddl' ? (
+                        '全部截止'
                       ) : (
                         '课程详情'
                       )}
@@ -327,6 +335,10 @@ export default function App() {
                         ? `共 ${dash?.courses.length || 0} 门课程在修`
                         : route.name === 'grades'
                         ? '按学分加权计算，仅供参考'
+                        : route.name === 'announce'
+                        ? `${dash?.announcements.length || 0} 条 · 来自 ${
+                            new Set((dash?.announcements || []).map((a) => String(a.course_id))).size
+                          } 门课程`
                         : ''}
                     </div>
                   </div>
@@ -351,13 +363,13 @@ export default function App() {
                       <RefreshCw size={15} />
                     </button>
                     <button
-                      className="icon-btn"
+                      className="icon-btn icon-btn-emblem"
                       onClick={() =>
                         config?.mode === 'none' ? setShowLogin(true) : go({ name: 'settings' })
                       }
-                      title="账号"
+                      title="设置"
                     >
-                      <Inbox size={15} />
+                      <img src="/tongji-emblem.png" alt="同济" />
                     </button>
                   </div>
                 </div>
@@ -369,7 +381,8 @@ export default function App() {
                   onPick={setPick}
                   onCourse={(id) => go({ name: 'course', id: String(id) })}
                   onReplay={() => go({ name: 'replay' })}
-                  onAllDdl={() => go({ name: 'calendar' })}
+                  onAllDdl={() => go({ name: 'ddl' })}
+                  onAllAnn={() => go({ name: 'announce' })}
                 />
               )}
 
@@ -396,11 +409,14 @@ export default function App() {
 
               {route.name === 'timetable' && <TimetableView />}
 
-              {dash && route.name === 'calendar' && (
-                <CalendarView
-                  dash={dash}
-                  onPick={setPick}
-                />
+              {dash && route.name === 'announce' && (
+                <AnnouncementsView dash={dash} />
+              )}
+
+              {dash && route.name === 'ddl' && (
+                <div className="fade-in">
+                  <DdlGroups assignments={dash.assignments} courses={dash.courses} onPick={setPick} />
+                </div>
               )}
 
               {route.name === 'replay' && <ReplayView dash={dash} />}

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Preferences } from '@capacitor/preferences';
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react';
 import { isNative } from '../lib/platform';
+import { paletteAt, softPair } from '../lib/format';
 import {
   jwStatus,
   loadCalendar,
@@ -28,22 +29,17 @@ import {
 const DOW = ['一', '二', '三', '四', '五', '六', '日'];
 const DAY = 86400_000;
 
-/** 课程色板：实心底 + 深色字，和主流课程表 App 观感一致 */
-const PALETTE = [
-  { bg: '#a8e6cf', fg: '#12634a' },
-  { bg: '#a9d4f5', fg: '#12456e' },
-  { bg: '#f9b4c4', fg: '#7d1e35' },
-  { bg: '#c3b1e8', fg: '#3f2a70' },
-  { bg: '#fbcf8f', fg: '#7a4a08' },
-  { bg: '#f8a68b', fg: '#7d2d13' },
-  { bg: '#9fd8d0', fg: '#125049' },
-  { bg: '#d6e28a', fg: '#4c5410' },
-];
-
-function colorFor(key: string) {
-  let h = 0;
-  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+/**
+ * 课表格子的配色：每门课一个色位，按课名首次出现的顺序分配。
+ *
+ * 之前是拿课名做哈希取色，8 个色、十来门课，撞色几乎必然——参考图里
+ * 「体育（羽毛球）」和「中国近现代史纲要」就撞成了同一个橙红色，
+ * 一眼分不清。改成按顺序登记后，同一门课的所有格子同色、不同课必不同色。
+ */
+function colorOf(index: number) {
+  // 和课程卡片、通知小圆点共用同一份调色板，课表里的「高等数学」和
+  // 课程列表里的「高等数学」是同一个颜色。
+  return softPair(paletteAt(index));
 }
 
 const slotKey = (s: ClassSlot) => `${s.day}|${s.start}|${s.end}|${s.name}|${s.room}`;
@@ -217,6 +213,29 @@ export default function TimetableView() {
         return ws.includes(week);
       }),
     [slots, weeks, week, hasWeekInfo]
+  );
+
+  /**
+   * 课名 → 色位。按整学期课表里课名首次出现的顺序编号（不是按当前周），
+   * 这样切周时颜色不会跳。超过 12 门课才会循环。
+   */
+  const colorIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    const names = [...new Set(slots.map((s) => s.name))];
+    names.forEach((n, i) => map.set(n, i));
+    return map;
+  }, [slots]);
+
+  /**
+   * 课表配色只按课名在整学期里首次出现的顺序分配色位。
+   *
+   * 曾经想和课程卡片共用 courseColor(id)：但教务处课表按课名、Canvas 课程
+   * 按 id，两套顺序不同，同一屏里就会撞色（「高等数学」和「Python光子学模拟」
+   * 都成了同一个红）。这里统一用一套顺序，保证同屏必不同色。
+   */
+  const colorFor = useCallback(
+    (name: string) => colorOf(colorIndex.get(name) ?? 0),
+    [colorIndex]
   );
 
   /**

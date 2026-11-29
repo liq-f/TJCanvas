@@ -31,12 +31,14 @@ export default function HomeView({
   onCourse,
   onReplay,
   onAllDdl,
+  onAllAnn,
 }: {
   dash: Dashboard;
   onPick: (a: Assignment) => void;
   onCourse: (id: string) => void;
   onReplay: () => void;
   onAllDdl: () => void;
+  onAllAnn: () => void;
 }) {
   const courseMap = useMemo(() => {
     const m = new Map<string, (typeof dash.courses)[number]>();
@@ -203,9 +205,9 @@ export default function HomeView({
               <div className="side-title">
                 <Megaphone size={13} /> 最新通知
               </div>
-              <span className="subtle" style={{ fontSize: 11 }}>
-                {dash.announcements.length} 条
-              </span>
+              <button className="link-btn" onClick={onAllAnn} style={{ fontSize: 11.5 }}>
+                {dash.announcements.length} 条 <ArrowRight size={12} />
+              </button>
             </div>
             {dash.announcements.slice(0, 4).map((n) => (
               <div key={n.id} className="ann-item">
@@ -254,6 +256,18 @@ export default function HomeView({
           </div>
         </div>
       </div>
+
+      {/* 页面最底下再放一个录播入口：底栏图标偏小，长列表滑到底时这里更好点 */}
+      <button className="replay-foot" onClick={onReplay}>
+        <span className="replay-foot-icon">
+          <Play size={15} fill="currentColor" />
+        </span>
+        <span className="replay-foot-text">
+          <span className="replay-foot-title">录课回看</span>
+          <span className="replay-foot-sub">错过或没听懂的课，随时回看</span>
+        </span>
+        <ArrowRight size={15} className="replay-foot-arrow" />
+      </button>
     </div>
   );
 }

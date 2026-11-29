@@ -34,7 +34,8 @@ async function run(ctxOpts, prefix) {
   await p.goto('http://127.0.0.1:5300/#/timetable', { waitUntil:'networkidle' });
   await p.waitForTimeout(1200);
   await p.screenshot({ path:`shots/v3/${prefix}-tt-filled.png` });
-  console.log(prefix, 'errs', errs);
+  const cols = await p.evaluate(() => [...document.querySelectorAll('.tt-course')].map(e => [e.querySelector('.tt-course-name')?.textContent, (e.getAttribute('style')||'').match(/background: ([^;]+)/)?.[1], e.getAttribute('data-ci')]));
+  console.log(prefix, 'errs', errs, JSON.stringify(cols));
   await ctx.close();
 }
 

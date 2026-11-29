@@ -38,7 +38,12 @@ const dash = {
       description: '', submission: { workflow_state: 'unsubmitted', score: null },
     },
   ],
-  announcements: [],
+  announcements: [
+    { id: 11, course_id: 116864, title: '第 12 周上机安排调整', message: '本周四的上机课改到周五 15:00，地点不变（物理馆 302）。请提前把作业一的代码 push 到课程 Git 仓库。', posted_at: iso(-0.2), author: '张老师' },
+    { id: 12, course_id: 117029, title: '期中考试范围与复习提纲', message: '覆盖第 1–5 章，重点：一维势阱、谐振子、角动量耦合。考试允许带一张 A4 手写公式纸。', posted_at: iso(-1), author: '王老师' },
+    { id: 13, course_id: 118001, title: 'Lab 5 预习材料已上传', message: '请在上课前阅读《数字滤波器设计》讲义第 3 节，并准备好 MATLAB 环境。', posted_at: iso(-2.4), author: '李老师' },
+    { id: 14, course_id: 116864, title: '作业三评分标准说明', message: '第 3 题按步骤给分，只写结果的扣一半。', posted_at: iso(-3.1), author: '张老师' },
+  ],
   grades: {},
   stats: {
     upcoming: 3, overdue: 0, next7: 2,
@@ -67,7 +72,7 @@ const settings = {
 
 const routes = [
   ['home', '#/'], ['courses', '#/courses'], ['grades', '#/grades'],
-  ['calendar', '#/calendar'], ['replay', '#/replay'], ['settings', '#/settings'],
+  ['announce', '#/announce'], ['ddl', '#/ddl'], ['replay', '#/replay'], ['settings', '#/settings'],
   ['timetable', '#/timetable'],
 ];
 
