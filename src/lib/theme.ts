@@ -82,8 +82,20 @@ export function paletteOf(v: unknown): Palette {
 /** 把主题写到 <html> 上，CSS 里的 [data-theme] / [data-palette] 选择器负责换色 */
 export function applyTheme(theme: string | undefined, palette: string | undefined): void {
   const root = document.documentElement;
-  root.dataset.theme = theme || 'auto';
-  root.dataset.palette = isPalette(palette) ? palette : DEFAULT_PALETTE;
+  const nextTheme = theme || 'auto';
+  const nextPalette = isPalette(palette) ? palette : DEFAULT_PALETTE;
+  const changed =
+    root.dataset.palette !== undefined &&
+    (root.dataset.palette !== nextPalette || root.dataset.theme !== nextTheme);
+
+  // 只在换色那一刻给整棵树加过渡，避免平时每个 hover 都被拖慢
+  if (changed) {
+    root.classList.add('pal-switching');
+    window.setTimeout(() => root.classList.remove('pal-switching'), 320);
+  }
+
+  root.dataset.theme = nextTheme;
+  root.dataset.palette = nextPalette;
   // 让系统 UI（滚动条、表单控件）跟着换，深色模式下不会闪白
   const dark =
     root.dataset.theme === 'dark' ||

@@ -4579,3 +4579,35 @@ a {
     font-size: 10px;
   }
 }
+
+/* ============================================================
+   换配色时颜色平滑过渡（只在切换瞬间生效，平时不拖慢滚动）
+   ============================================================ */
+
+html.pal-switching,
+html.pal-switching * {
+  transition: background-color 0.28s var(--ease), border-color 0.28s var(--ease),
+    color 0.22s var(--ease), fill 0.22s var(--ease), stroke 0.22s var(--ease) !important;
+}
+
+/* ============================================================
+   无障碍：系统开了「减少动态效果」就不做位移动画
+   ============================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .stat:hover,
+  .course-card:hover,
+  .palette-card:hover,
+  .ddl-item:hover {
+    transform: none;
+  }
+}
