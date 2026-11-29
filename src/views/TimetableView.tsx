@@ -175,6 +175,17 @@ export default function TimetableView() {
     [nodes]
   );
 
+  /** 跨节次课程的完整时间：取起始节的开始到结束节的结束 */
+  const spanLabel = useCallback(
+    (start: number, end: number) => {
+      const a = nodes.find((x) => x.node === start);
+      const b = nodes.find((x) => x.node === end) || a;
+      if (!a || !b) return '';
+      return `${a.begin}–${b.end}`;
+    },
+    [nodes]
+  );
+
   const visible = useMemo(
     () =>
       slots.filter((s) => {
@@ -295,7 +306,7 @@ export default function TimetableView() {
                   return (
                     <div className="tt-card" key={slotKey(s)} style={{ borderLeftColor: c.bar }}>
                       <div className="tt-card-time">
-                        {nodeLabel(s.start) || `第 ${s.start} 节`}
+                        {spanLabel(s.start, s.end) || `第 ${s.start} 节`}
                         <span className="tt-card-node">
                           {s.start === s.end ? `${s.start}` : `${s.start}-${s.end}`}
                         </span>

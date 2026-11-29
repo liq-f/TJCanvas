@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
+const ctx = b.contexts()[0];
+const pages = ctx.pages();
+console.log('pages:', pages.map(p => p.url()));
+const p = pages.find(x => x.url().includes('localhost') || x.url().includes('capacitor') || x.url().includes('file://')) || pages[0];
+console.log('using:', p.url());
+await p.waitForTimeout(500);
+const html = await p.evaluate(() => document.body.innerText.slice(0, 300));
+console.log('text:', JSON.stringify(html));
+await b.close();

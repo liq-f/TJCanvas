@@ -316,7 +316,7 @@ async function getSemesterTimetable(
           name,
           teacher: (t.teacherName || c.teacherName || '').trim(),
           room: (t.roomIdI18n || t.roomLable || t.roomId || '').trim(),
-          code: (c.newCourseCode || c.courseCode || '').trim(),
+          code: String(c.newCourseCode || c.courseCode || '').trim(),
           raw: '',
           campus: 0,
           week: 0,
@@ -408,13 +408,13 @@ export type JwGrade = {
 };
 
 type RawGradeTerm = {
-  termcode?: string;
+  termcode?: string | number;
   termName?: string;
   averagePoint?: number;
   creditInfo?: {
     courseName?: string;
-    courseCode?: string;
-    newCourseCode?: string;
+    courseCode?: string | number;
+    newCourseCode?: string | number;
     score?: number | string;
     gradePoint?: number | string;
     credit?: number | string;
@@ -456,24 +456,24 @@ export async function getMyGrades(studentId: string): Promise<JwGrades> {
       const raw = c.score;
       const score = numOrNull(raw);
       const item: JwGrade = {
-        name: (c.courseName || '').trim(),
-        code: (c.newCourseCode || c.courseCode || '').trim(),
+        name: String(c.courseName ?? '').trim(),
+        code: String(c.newCourseCode || c.courseCode || '').trim(),
         score,
         scoreText: score === null ? String(raw ?? '').trim() : '',
         gradePoint: numOrNull(c.gradePoint),
         credits: numOrNull(c.credit) || 0,
-        kind: (c.scoreEaxmTypeI18n || c.courseLabName || '').trim(),
+        kind: String(c.scoreEaxmTypeI18n || c.courseLabName || '').trim(),
         passed: c.isPass !== false,
-        termName: (t.termName || '').trim(),
-        termCode: (t.termcode || '').trim(),
+        termName: String(t.termName ?? '').trim(),
+        termCode: String(t.termcode ?? '').trim(),
       };
       if (!item.name) continue;
       items.push(item);
       terms.push(item);
     }
     byTerm.push({
-      termName: (t.termName || '').trim(),
-      termCode: (t.termcode || '').trim(),
+      termName: String(t.termName ?? '').trim(),
+      termCode: String(t.termcode ?? '').trim(),
       averagePoint: numOrNull(t.averagePoint) || 0,
       items,
     });

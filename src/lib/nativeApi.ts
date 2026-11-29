@@ -432,6 +432,9 @@ export async function loginWithPassword(
     } catch {
       /* 保存失败不影响登录 */
     }
+    // 顺手把教务处（1.tongji）的会话也建起来，省得同学再点一次。
+    // 失败无所谓，课表页会自己提示重新授权。
+    void tjAuth.jwLogin().catch(() => undefined);
   }
   return { ok: true, user: { name: self.name || '同学' } };
 }

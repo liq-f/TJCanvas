@@ -17,6 +17,7 @@ import {
   gpaWith,
   loadGradeRows,
   newRowId,
+  pointToScale,
   saveGradeRows,
   type GpaScale,
   type GradeRow,
@@ -114,6 +115,7 @@ export default function GradesView({
           name: item.name,
           credits: item.credits || 0,
           score,
+          point: item.gradePoint,
           note: item.scoreText || undefined,
           fromJw: true,
           term: item.termName,
@@ -319,7 +321,11 @@ export default function GradesView({
                     />
                   </td>
                   <td className="subtle" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {r.score === null || !r.credits ? '—' : gpaWith(r.score, scale).toFixed(1)}
+                    {r.score !== null && r.score !== undefined && r.credits
+                      ? gpaWith(r.score, scale).toFixed(1)
+                      : typeof r.point === 'number'
+                        ? pointToScale(r.point, scale).toFixed(1)
+                        : '—'}
                   </td>
                   <td>
                     <button

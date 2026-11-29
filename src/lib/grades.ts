@@ -15,6 +15,8 @@ export type GradeRow = {
   credits: number;
   /** 百分制成绩；null 表示还没出分 */
   score: number | null;
+  /** 教务处直接给出的绩点（五级制课程也能算），优先于按 score 换算 */
+  point?: number | null;
   /** 五级制/两档制的原始文字，如「优秀」「通过」 */
   note?: string;
   /** 是否是教务处导入的（导入的不可手改，只能删） */
@@ -62,6 +64,18 @@ export type GpaResult = {
   dist: { label: string; count: number; credits: number }[];
 };
 
+/**
+ * 五级制课程（优/良/中/及格/不及格）在教务处只给绩点、没有百分制分数。
+ * 换 4.0 制时先折成代表分数再套 gpaOf，和百分制课程的换算保持一致。
+ */
+const FIVE_LEVEL_SCORE: Record<number, number> = { 5: 95, 4: 85, 3: 75, 2: 65, 1: 50, 0: 40 };
+
+export function pointToScale(point: number, scale: GpaScale): number {
+  if (scale === '5.0') return point;
+  const score = FIVE_LEVEL_SCORE[Math.round(point)];
+  return score === undefined ? point : gpaOf(score);
+}
+
 export function computeGpa(rows: GradeRow[], scale: GpaScale): GpaResult {
   let wsum = 0;
   let csum = 0;
@@ -79,18 +93,32 @@ export function computeGpa(rows: GradeRow[], scale: GpaScale): GpaResult {
   ];
 
   for (const r of rows) {
-    if (r.score === null || r.score === undefined) continue;
     const cr = Number(r.credits) || 0;
     if (cr <= 0) continue;
-    wsum += gpaWith(r.score, scale) * cr;
+
+    // 五级制课程（优/良/中/及格）没有百分制分数，但教务处给了绩点。
+    // 折成代表分数后，分档分布和均分也能把它们算进去。
+    const direct = typeof r.point === 'number' && Number.isFinite(r.point) ? r.point : null;
+    const hasScore = r.score !== null && r.score !== undefined;
+    const effScore = hasScore
+      ? (r.score as number)
+      : direct !== null
+        ? FIVE_LEVEL_SCORE[Math.round(direct)]
+        : undefined;
+    const effPoint = hasScore ? gpaWith(r.score as number, scale) : direct !== null ? pointToScale(direct, scale) : null;
+    if (effPoint === null) continue;
+
+    wsum += effPoint * cr;
     csum += cr;
-    ssum += r.score;
     n += 1;
-    for (const b of buckets) {
-      if (r.score >= b.min) {
-        b.count += 1;
-        b.credits += cr;
-        break;
+    if (effScore !== undefined) {
+      ssum += effScore;
+      for (const b of buckets) {
+        if (effScore >= b.min) {
+          b.count += 1;
+          b.credits += cr;
+          break;
+        }
       }
     }
   }
