@@ -2604,6 +2604,23 @@ a {
     gap: 10px;
   }
 
+  /* 手机单列时卡片不再需要撑高，否则中间会空一大块 */
+  .course-card {
+    min-height: 0;
+    padding: 14px 15px 12px;
+    border-radius: 14px;
+  }
+
+  .course-name {
+    font-size: 15.5px;
+    margin-top: 6px;
+  }
+
+  .course-next {
+    margin-top: 12px;
+    padding-top: 11px;
+  }
+
   .frame-card {
     height: 58vh;
   }
@@ -3348,6 +3365,42 @@ a {
   transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.score-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 78px;
+  padding-top: 4px;
+}
+
+.score-spark-col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+}
+
+.score-spark-n {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.score-spark-col i {
+  display: block;
+  width: 100%;
+  max-width: 26px;
+  min-height: 4px;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, #4c6ef5, #12a184);
+  opacity: 0.9;
+}
+
 .score-table td {
   padding: 11px 14px;
 }
@@ -3380,9 +3433,14 @@ a {
     font-size: 15px;
   }
 
-  .score-table th:nth-child(3),
-  .score-table td:nth-child(3) {
+  /* 手机上隐藏「满分」列（只有存在满分时该列才渲染） */
+  .score-table .col-full {
     display: none;
+  }
+
+  .score-table th,
+  .score-table td {
+    padding: 11px 10px;
   }
 }
 

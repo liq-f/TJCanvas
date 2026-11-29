@@ -10,6 +10,7 @@ import {
   urgency,
   urgencyLabel,
   hexAlpha,
+  splitCourseName,
 } from '../lib/format';
 
 export function DueChip({ due }: { due: string | null }) {
@@ -62,10 +63,14 @@ export function DdlItem({
         <span className="ddl-meta">
           <span className="ddl-course">
             <i style={{ background: color }} />
-            {course?.name || `课程 ${a.course_id}`}
+            {course ? splitCourseName(course.name, course.course_code).name : `课程 ${a.course_id}`}
           </span>
-          <span className="sep" />
-          <span>{a.points_possible ?? '—'} 分</span>
+          {typeof a.points_possible === 'number' && a.points_possible > 0 && (
+            <>
+              <span className="sep" />
+              <span>{a.points_possible} 分</span>
+            </>
+          )}
           {done && (
             <>
               <span className="sep" />

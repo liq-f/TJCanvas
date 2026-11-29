@@ -16,7 +16,7 @@ import {
 import type { Announcement, Assignment, Course, Dashboard } from '../lib/api';
 import { api } from '../lib/api';
 import { DdlGroups } from '../components/Ddl';
-import { courseColor, fmtBytes, fmtDay, fmtTime, relTime } from '../lib/format';
+import { courseColor, fmtBytes, fmtDay, fmtTime, relTime, splitCourseName } from '../lib/format';
 
 type Detail = {
   course: Course;
@@ -96,6 +96,7 @@ export default function CourseDetailView({
 
   const c = data.course;
   const color = courseColor(c.id, c.color);
+  const nm = splitCourseName(c.name, c.course_code);
 
   return (
     <div className="fade-in">
@@ -108,8 +109,8 @@ export default function CourseDetailView({
       </button>
 
       <div className="detail-hero" style={{ ['--c' as string]: color }}>
-        <div className="detail-code">{c.course_code}</div>
-        <h1 className="detail-title">{c.name}</h1>
+        {nm.code && <div className="detail-code">{nm.code}</div>}
+        <h1 className="detail-title">{nm.name}</h1>
         <div className="detail-meta">
           {c.teacher && (
             <span>
@@ -317,7 +318,11 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
     got += Number(a.submission?.score) || 0;
     possible += Number(a.points_possible) || 0;
   }
-  const pct = possible > 0 ? (got / possible) * 100 : 0;
+  // 同济很多作业的 points_possible 是 0（老师没设满分），这时算比率没有意义，
+  // 改看平均分，避免出现「100 / — · 得分率 0.0%」这种自相矛盾的展示。
+  const hasPossible = possible > 0;
+  const avg = graded.length ? got / graded.length : 0;
+  const pct = hasPossible ? (got / possible) * 100 : avg;
 
   const pending = assignments.filter(
     (a) =>
@@ -340,10 +345,17 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
         <div className="score-main">
           <div className="score-label">作业得分</div>
           {graded.length ? (
-            <div className="score-big">
-              {got.toFixed(got % 1 ? 1 : 0)}
-              <span className="score-of">/ {possible || '—'}</span>
-            </div>
+            hasPossible ? (
+              <div className="score-big">
+                {got.toFixed(got % 1 ? 1 : 0)}
+                <span className="score-of">/ {possible}</span>
+              </div>
+            ) : (
+              <div className="score-big">
+                {avg.toFixed(avg % 1 ? 1 : 0)}
+                <span className="score-of">平均分</span>
+              </div>
+            )
           ) : (
             <div className="score-big" data-empty="true">
               暂无成绩
@@ -351,7 +363,9 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
           )}
           <div className="score-sub">
             {graded.length
-              ? `已批改 ${graded.length} 项 · 得分率 ${pct.toFixed(1)}%`
+              ? hasPossible
+                ? `已批改 ${graded.length} 项 · 得分率 ${pct.toFixed(1)}%`
+                : `已批改 ${graded.length} 项 · 老师未设满分，显示平均分`
               : '还没有批改完成的作业'}
           </div>
         </div>
@@ -381,16 +395,29 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
         </div>
       </div>
 
-      {graded.length > 0 && (
+      {graded.length > 0 && (hasPossible || graded.length > 1) && (
         <div className="card score-bar-card">
           <div className="side-title" style={{ marginBottom: 10 }}>
-            <TrendingUp size={13} /> 得分率
+            <TrendingUp size={13} /> {hasPossible ? '得分率' : '各次得分'}
           </div>
-          <div className="score-track">
-            <div className="score-fill" style={{ width: `${Math.min(100, pct)}%` }} />
-          </div>
+          {hasPossible ? (
+            <div className="score-track">
+              <div className="score-fill" style={{ width: `${Math.min(100, pct)}%` }} />
+            </div>
+          ) : (
+            <div className="score-spark">
+              {graded.map((a) => (
+                <div className="score-spark-col" key={a.id}>
+                  <span className="score-spark-n">{Number(a.submission?.score) || 0}</span>
+                  <i style={{ height: `${Math.min(100, Number(a.submission?.score) || 0)}%` }} />
+                </div>
+              ))}
+            </div>
+          )}
           <div className="subtle" style={{ fontSize: 11, marginTop: 7 }}>
-            已批改作业的加权得分率（按满分加权）。Canvas 上的成绩不一定是最终成绩，以老师录入为准。
+            {hasPossible
+              ? '已批改作业的加权得分率（按满分加权）。Canvas 上的成绩不一定是最终成绩，以老师录入为准。'
+              : '这些作业老师没有设置满分，因此按每次得分直接展示。Canvas 上的成绩不一定是最终成绩，以老师录入为准。'}
           </div>
         </div>
       )}
@@ -399,9 +426,9 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
         <table className="grade-table score-table">
           <thead>
             <tr>
-              <th style={{ width: '52%' }}>作业</th>
+              <th style={{ width: hasPossible ? '52%' : '64%' }}>作业</th>
               <th>得分</th>
-              <th>满分</th>
+              {hasPossible && <th className="col-full">满分</th>}
               <th>状态</th>
             </tr>
           </thead>
@@ -428,10 +455,20 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
                         </div>
                       )}
                     </td>
-                    <td className="score-cell" data-low={sc !== null && sc !== undefined && Number(sc) < Number(a.points_possible || 0) * 0.6}>
+                    <td
+                      className="score-cell"
+                      data-low={
+                        hasPossible &&
+                        sc !== null &&
+                        sc !== undefined &&
+                        Number(sc) < Number(a.points_possible || 0) * 0.6
+                      }
+                    >
                       {sc === null || sc === undefined ? '—' : Number(sc)}
                     </td>
-                    <td className="subtle">{a.points_possible ?? '—'}</td>
+                    {hasPossible && (
+                      <td className="subtle col-full">{a.points_possible ?? '—'}</td>
+                    )}
                     <td>
                       <span className="pill" data-tone={state === 'graded' ? 'ok' : label === '未提交' ? 'warn' : undefined}>
                         {label}

@@ -162,3 +162,25 @@ export function gpaOf(score: number): number {
   if (score >= 60) return 1.0;
   return 0;
 }
+
+/**
+ * 同济 Canvas 的课程名里带着课程号（"光学 12401102"），course_code 又是同一个字符串，
+ * 直接显示会在卡片上重复两遍。这里把名字里的课程号剥掉，并从名字尾部猜出真正的课程号。
+ */
+export function splitCourseName(name?: string, code?: string): { name: string; code: string } {
+  const n = (name || '').trim();
+  const c = (code || '').trim();
+  if (!n) return { name: c || '未命名课程', code: c };
+
+  // 名字尾部的一串数字/字母，通常就是课程号
+  const m = n.match(/^(.*?)[\s\u3000]+([A-Za-z0-9][A-Za-z0-9\-_.]{3,})$/);
+  if (m) {
+    const base = m[1].trim();
+    const tail = m[2].trim();
+    if (base && (!c || c === n || c === tail)) return { name: base, code: tail };
+  }
+
+  // 课程号与名字完全相同，又没有可剥的尾部，就干脆不显示课程号
+  if (c && c === n) return { name: n, code: '' };
+  return { name: n, code: c };
+}

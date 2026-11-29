@@ -21,6 +21,7 @@ import {
   isDone,
   msLeft,
   relTime,
+  splitCourseName,
   urgency,
 } from '../lib/format';
 
@@ -237,7 +238,7 @@ export default function HomeView({
               return (
                 <button key={c.id} className="mini-course" onClick={() => onCourse(String(c.id))}>
                   <span className="mini-dot" style={{ background: courseColor(c.id, c.color) }} />
-                  <span className="mini-name">{c.name}</span>
+                  <span className="mini-name">{splitCourseName(c.name, c.course_code).name}</span>
                   <span className="mini-n">{n}</span>
                 </button>
               );

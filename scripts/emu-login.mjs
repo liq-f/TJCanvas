@@ -1,11 +1,16 @@
-import { chromium } from 'playwright-core';
-const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
-const ctx = b.contexts()[0];
-const pages = ctx.pages();
-console.log('pages:', pages.map(p => p.url()));
-const p = pages.find(x => x.url().includes('localhost') || x.url().includes('capacitor') || x.url().includes('file://')) || pages[0];
-console.log('using:', p.url());
-await p.waitForTimeout(500);
-const html = await p.evaluate(() => document.body.innerText.slice(0, 300));
-console.log('text:', JSON.stringify(html));
-await b.close();
+import { connect, pageTarget } from './cdp.mjs';
+const t = await pageTarget();
+const c = await connect(t.webSocketDebuggerUrl);
+await c.send('Runtime.enable');
+const expr = `(async () => {
+  const P = window.Capacitor.Plugins.TjAuth;
+  const out = {};
+  try { out.login = await P.login({ username: '2454436', password: '320057964Tj' }); }
+  catch (e) { out.loginErr = String(e && e.message || e); return JSON.stringify(out); }
+  try { out.cred = await P.saveCredentials({ username: '2454436', password: '320057964Tj' }); } catch (e) { out.credErr = String(e); }
+  try { out.jw = await P.jwLogin(); } catch (e) { out.jwErr = String(e && e.message || e); }
+  return JSON.stringify(out);
+})()`;
+const r = await c.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+console.log(JSON.stringify(r.result?.value ?? r, null, 1));
+c.close();

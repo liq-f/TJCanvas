@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowRight, BookOpen, User, Clock3 } from 'lucide-react';
 import type { Course, Dashboard } from '../lib/api';
-import { courseColor, isDone, msLeft, urgency } from '../lib/format';
+import { courseColor, isDone, msLeft, splitCourseName, urgency } from '../lib/format';
 
 export default function CoursesView({
   dash,
@@ -51,6 +51,7 @@ export default function CoursesView({
           const color = courseColor(c.id, c.color);
           const meta = info.get(String(c.id));
           const g = dash.grades[String(c.id)];
+          const nm = splitCourseName(c.name, c.course_code);
           return (
             <button
               key={c.id}
@@ -59,25 +60,26 @@ export default function CoursesView({
               onClick={() => onOpen(String(c.id))}
             >
               <div className="course-code">
-                <span>{c.course_code}</span>
+                <span>{nm.code || c.term || ''}</span>
                 {meta && meta.open > 0 && (
                   <span className="pill" data-tone="warn" style={{ height: 20, fontSize: 10.5 }}>
                     {meta.open} 项待办
                   </span>
                 )}
               </div>
-              <h3 className="course-name">{c.name}</h3>
-              <div className="course-teacher">
-                {c.teacher ? (
-                  <>
-                    <User size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
-                    {c.teacher}
-                    {c.credits ? ` · ${c.credits} 学分` : ''}
-                  </>
-                ) : (
-                  c.term || '—'
-                )}
-              </div>
+              <h3 className="course-name">{nm.name}</h3>
+              {(c.teacher || c.credits || c.term) && (
+                <div className="course-teacher">
+                  {c.teacher && (
+                    <>
+                      <User size={11} style={{ verticalAlign: -1, marginRight: 3 }} />
+                      {c.teacher}
+                    </>
+                  )}
+                  {c.credits ? `${c.teacher ? ' · ' : ''}${c.credits} 学分` : ''}
+                  {!c.teacher && !c.credits ? c.term : ''}
+                </div>
+              )}
 
               {typeof c.progress === 'number' ? (
                 <div className="course-progress">
