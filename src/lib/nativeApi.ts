@@ -35,9 +35,10 @@ export type Settings = AppConfig['settings'];
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'auto',
+  palette: 'tongji',
   ddlHorizonDays: 21,
   hideCompleted: true,
-  gpaScale: '4.0',
+  gpaScale: '5.0',
   notifications: true,
   replayUrl: DEFAULT_REPLAY_URL,
 };

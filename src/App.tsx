@@ -14,8 +14,9 @@ import {
   ExternalLink,
   Info,
 } from 'lucide-react';
-import { api, type AppConfig, type Dashboard } from './lib/api';
+import { api, type AppConfig, type Assignment, type Dashboard } from './lib/api';
 import { isDone } from './lib/format';
+import { applyTheme } from './lib/theme';
 import HomeView from './views/HomeView';
 import CoursesView from './views/CoursesView';
 import CourseDetailView from './views/CourseDetailView';
@@ -82,7 +83,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
-  const [pick, setPick] = useState<{ courseId: string; name: string } | null>(null);
+  const [pick, setPick] = useState<Assignment | null>(null);
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -123,11 +124,19 @@ export default function App() {
     void load();
   }, [load]);
 
-  // 主题
+  // 主题：明暗 + 配色都写到 <html> 上，CSS 变量负责换色
   useEffect(() => {
-    const theme = config?.settings.theme || 'auto';
-    document.documentElement.dataset.theme = theme;
-  }, [config?.settings.theme]);
+    applyTheme(config?.settings.theme, config?.settings.palette);
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const onChange = () => {
+      if ((config?.settings.theme || 'auto') === 'auto') {
+        applyTheme('auto', config?.settings.palette);
+      }
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [config?.settings.theme, config?.settings.palette]);
 
   // Esc 关闭弹窗
   useEffect(() => {
@@ -357,7 +366,7 @@ export default function App() {
               {dash && route.name === 'home' && (
                 <HomeView
                   dash={dash}
-                  onPick={(a) => setPick({ courseId: String(a.course_id), name: a.name })}
+                  onPick={setPick}
                   onCourse={(id) => go({ name: 'course', id: String(id) })}
                   onReplay={() => go({ name: 'replay' })}
                   onAllDdl={() => go({ name: 'calendar' })}
@@ -377,6 +386,7 @@ export default function App() {
                   courseId={route.id}
                   dash={dash}
                   onBack={() => go({ name: 'courses' })}
+                  onPick={setPick}
                 />
               )}
 
@@ -389,7 +399,7 @@ export default function App() {
               {dash && route.name === 'calendar' && (
                 <CalendarView
                   dash={dash}
-                  onPick={(a) => setPick({ courseId: String(a.course_id), name: a.name })}
+                  onPick={setPick}
                 />
               )}
 
@@ -439,12 +449,7 @@ export default function App() {
       )}
 
       {pick && dash && (
-        <AssignmentModal
-          courseId={pick.courseId}
-          name={pick.name}
-          dash={dash}
-          onClose={() => setPick(null)}
-        />
+        <AssignmentModal assignment={pick} dash={dash} onClose={() => setPick(null)} />
       )}
     </div>
   );

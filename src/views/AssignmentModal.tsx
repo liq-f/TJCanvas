@@ -10,7 +10,7 @@ import {
   Paperclip,
   Maximize2,
 } from 'lucide-react';
-import type { Dashboard } from '../lib/api';
+import type { Assignment, Course, Dashboard } from '../lib/api';
 import { DueChip } from '../components/Ddl';
 import { courseColor, fmtDay, fmtTime, isDone, relTime, splitCourseName } from '../lib/format';
 import { htmlToText, sanitizeHtml } from '../lib/sanitize';
@@ -19,22 +19,20 @@ import { tjAuth } from '../lib/tjAuth';
 import { inlineImages } from '../lib/asset';
 
 export default function AssignmentModal({
-  courseId,
-  name,
+  assignment,
   dash,
   onClose,
 }: {
-  courseId: string;
-  name: string;
+  /** 直接拿作业对象：课程详情页的作业来自 /api/course/:id，不一定在 dashboard 里 */
+  assignment: Assignment;
   dash: Dashboard;
   onClose: () => void;
 }) {
-  const a = dash.assignments.find(
-    (x) => String(x.course_id) === String(courseId) && x.name === name
-  );
-  const c = dash.courses.find((x) => String(x.id) === String(courseId));
+  const a = assignment;
+  const courseId = String(a.course_id);
+  const c: Course | undefined = dash.courses.find((x) => String(x.id) === courseId);
   const color = courseColor(courseId, c?.color);
-  const d = a?.due_at ? new Date(a.due_at) : null;
+  const d = a.due_at ? new Date(a.due_at) : null;
   const nm = splitCourseName(c?.name, c?.course_code);
 
   const [zoom, setZoom] = useState<string | null>(null);
@@ -42,8 +40,8 @@ export default function AssignmentModal({
   const [body, setBody] = useState('');
   const [imgLoading, setImgLoading] = useState(false);
 
-  const clean = useMemo(() => sanitizeHtml(a?.description || ''), [a?.description]);
-  const plain = useMemo(() => htmlToText(a?.description || ''), [a?.description]);
+  const clean = useMemo(() => sanitizeHtml(a.description || ''), [a.description]);
+  const plain = useMemo(() => htmlToText(a.description || ''), [a.description]);
   const hasBody = Boolean(clean);
 
   // 正文里的图片需要登录态：桌面端走后端代理，App 内用原生请求取回再转 data URL
@@ -97,7 +95,7 @@ export default function AssignmentModal({
   }
 
   const attachments = useMemo(() => {
-    if (!a?.description) return [];
+    if (!a.description) return [];
     const out: { href: string; label: string }[] = [];
     const re = /<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
     let m: RegExpExecArray | null;
@@ -109,7 +107,7 @@ export default function AssignmentModal({
       }
     }
     return out.slice(0, 6);
-  }, [a?.description]);
+  }, [a.description]);
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -133,7 +131,7 @@ export default function AssignmentModal({
               {c?.teacher ? ` · ${c.teacher}` : ''}
             </div>
             <h2 className="modal-title" style={{ fontSize: 21 }}>
-              {name}
+              {a.name}
             </h2>
           </div>
           <button className="icon-btn" onClick={onClose} style={{ width: 30, height: 30, flex: 'none' }}>
@@ -153,32 +151,30 @@ export default function AssignmentModal({
             {d ? `${fmtDay(d)} ${fmtTime(d)}` : '无截止'}
           </Info>
           <Info icon={<Award size={13} />} label="满分">
-            {a?.points_possible ?? '—'}
+            {a.points_possible ?? '—'}
           </Info>
           <Info icon={<FileText size={13} />} label="提交方式">
-            {a?.submission_types?.includes('online_upload')
+            {a.submission_types?.includes('online_upload')
               ? '文件上传'
-              : a?.submission_types?.includes('online_text_entry')
+              : a.submission_types?.includes('online_text_entry')
               ? '在线文本'
-              : a?.submission_types?.includes('online_quiz')
+              : a.submission_types?.includes('online_quiz')
               ? '在线测验'
               : '未指定'}
           </Info>
           <Info icon={<BookOpen size={13} />} label="状态">
-            {a && isDone(a) ? '已提交' : '待提交'}
+            {isDone(a) ? '已提交' : '待提交'}
           </Info>
         </div>
 
-        {a && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <DueChip due={a.due_at} done={isDone(a)} />
-            {a.submission?.score != null && (
-              <span className="pill" data-tone="ok">
-                得分 {a.submission.score}
-              </span>
-            )}
-          </div>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+          <DueChip due={a.due_at} done={isDone(a)} />
+          {a.submission?.score != null && (
+            <span className="pill" data-tone="ok">
+              得分 {a.submission.score}
+            </span>
+          )}
+        </div>
 
         <div className="assign-body-wrap">
           <div className="assign-body-head">
@@ -198,13 +194,13 @@ export default function AssignmentModal({
                   <Loader2 size={13} className="spin" /> 正在加载正文里的图片…
                 </div>
               )}
-            <div
-              id="assign-body"
-              className="assign-body"
-              onClick={onBodyClick}
-              // 已过 sanitizeHtml 白名单清洗：只保留排版标签和 href/src
-              dangerouslySetInnerHTML={{ __html: body }}
-            />
+              <div
+                id="assign-body"
+                className="assign-body"
+                onClick={onBodyClick}
+                // 已过 sanitizeHtml 白名单清洗：只保留排版标签和 href/src
+                dangerouslySetInnerHTML={{ __html: body }}
+              />
             </>
           ) : (
             <div className="assign-empty">
@@ -234,7 +230,7 @@ export default function AssignmentModal({
             className="btn"
             data-variant="primary"
             href={
-              a?.html_url && a.html_url !== '#'
+              a.html_url && a.html_url !== '#'
                 ? a.html_url
                 : `https://canvas.tongji.edu.cn/courses/${courseId}/assignments`
             }
@@ -303,16 +299,18 @@ function Info({
           alignItems: 'center',
           gap: 5,
           fontSize: 10.5,
-          fontWeight: 650,
+          fontWeight: 600,
           color: 'var(--ink-3)',
-          letterSpacing: '0.03em',
+          letterSpacing: '0.02em',
           marginBottom: 3,
         }}
       >
         {icon}
         {label}
       </div>
-      <div style={{ fontSize: 13, fontWeight: 600 }}>{children}</div>
+      <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+        {children}
+      </div>
     </div>
   );
 }

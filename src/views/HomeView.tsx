@@ -94,7 +94,7 @@ export default function HomeView({
         ) : (
           <div className="focus">
             <div className="focus-label">
-              <span className="dot" style={{ background: '#3ddcae', boxShadow: '0 0 0 4px rgba(61,220,174,.18)' }} />
+              <span className="dot" style={{ background: 'var(--ok)', boxShadow: '0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent)' }} />
               接下来
             </div>
             <div className="focus-empty">
@@ -139,7 +139,7 @@ export default function HomeView({
           <div className="load-head">
             <div className="load-title">未来两周任务负载</div>
             <div className="load-legend">
-              <Flame size={11} style={{ verticalAlign: -1, color: 'var(--warn)' }} /> 密集日
+              <Flame size={11} style={{ verticalAlign: -1, color: 'var(--accent-2)' }} /> 密集日
             </div>
           </div>
           <div className="load-bars">
@@ -320,7 +320,7 @@ function FocusCard({
           style={
             overdue
               ? undefined
-              : { background: '#3ddcae', boxShadow: '0 0 0 4px rgba(61,220,174,.18)' }
+              : { background: 'var(--ok)', boxShadow: '0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent)' }
           }
         />
         {overdue ? '已逾期' : u === 'critical' ? '今天截止' : '最近截止'}

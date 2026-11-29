@@ -49,7 +49,8 @@ export default function GradesView({
 }) {
   const native = isNative();
   const [rows, setRows] = useState<GradeRow[]>([]);
-  const [scale, setScale] = useState<GpaScale>(gpaScale === '5.0' ? '5.0' : '4.0');
+  // 同济只按 5.0 制算绩点，4.0 制那套换算是别的学校的口径，去掉免得看混
+  const scale: GpaScale = '5.0';
   const [ready, setReady] = useState(false);
   const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState('');
@@ -268,13 +269,7 @@ export default function GradesView({
             <div className="side-title">
               <TrendingUp size={13} /> 分档分布
             </div>
-            <div className="seg" style={{ flex: 'none' }}>
-              {(['4.0', '5.0'] as const).map((s) => (
-                <button key={s} data-on={scale === s} onClick={() => setScale(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
+            <span className="pill">5.0 制</span>
           </div>
           {result.counted === 0 ? (
             <div className="dist-empty">
@@ -553,7 +548,7 @@ export default function GradesView({
         style={{ marginTop: 14, fontSize: 11.5, display: 'flex', gap: 6, alignItems: 'center' }}
       >
         <GraduationCap size={12} />
-        绩点按同济常见 {scale} 制换算，加权方式为 Σ(绩点×学分)/Σ学分；仅供参考，以教务系统为准。
+        绩点按同济 5.0 制换算，加权方式为 Σ(绩点×学分)/Σ学分；仅供参考，以教务系统为准。
       </div>
 
       {showPaste && (

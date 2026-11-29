@@ -102,6 +102,8 @@ export type AppConfig = {
   dataDir: string;
   settings: {
     theme: 'auto' | 'light' | 'dark';
+    /** 配色方案 id，见 src/lib/theme.ts */
+    palette: string;
     ddlHorizonDays: number;
     hideCompleted: boolean;
     gpaScale: string;

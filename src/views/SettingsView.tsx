@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   ExternalLink,
   KeyRound,
   LogOut,
@@ -16,6 +17,7 @@ import type { AppConfig } from '../lib/api';
 import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
 import { jwStatus, loginJw, logoutJw } from '../lib/jwClient';
+import { DEFAULT_PALETTE, PALETTES } from '../lib/theme';
 
 export default function SettingsView({
   config,
@@ -156,15 +158,52 @@ export default function SettingsView({
               <Palette size={13} /> 外观
             </div>
           </div>
-          <div className="switch">
-            <div>
+          <div className="switch" style={{ display: 'block' }}>
+            <div style={{ marginBottom: 10 }}>
               <div className="switch-label">主题</div>
               <div className="switch-desc">跟随系统或固定明暗</div>
             </div>
-            <div className="seg">
+            <div className="seg" style={{ width: '100%' }}>
               {(['auto', 'light', 'dark'] as const).map((t) => (
-                <button key={t} data-on={s.theme === t} onClick={() => void patch({ theme: t })}>
-                  {t === 'auto' ? '自动' : t === 'light' ? '浅色' : '深色'}
+                <button
+                  key={t}
+                  data-on={s.theme === t}
+                  onClick={() => void patch({ theme: t })}
+                  style={{ flex: 1, padding: '8px 12px' }}
+                >
+                  {t === 'auto' ? '跟随系统' : t === 'light' ? '浅色' : '深色'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="switch" style={{ display: 'block' }}>
+            <div style={{ marginBottom: 12 }}>
+              <div className="switch-label">配色</div>
+              <div className="switch-desc">换个色调，深浅模式会一起变</div>
+            </div>
+            <div className="palette-grid">
+              {PALETTES.map((p) => (
+                <button
+                  key={p.id}
+                  className="palette-card"
+                  data-on={(s.palette || DEFAULT_PALETTE) === p.id}
+                  onClick={() => void patch({ palette: p.id })}
+                  title={p.desc}
+                >
+                  <span
+                    className="palette-dot"
+                    style={{
+                      background: `linear-gradient(140deg, hsl(${p.hue} ${p.sat}% 40%), hsl(${p.hue2} ${p.sat}% 52%))`,
+                    }}
+                  />
+                  <span className="palette-text">
+                    <span className="palette-name">{p.name}</span>
+                    <span className="palette-desc">{p.desc}</span>
+                  </span>
+                  {((s.palette || DEFAULT_PALETTE) === p.id) && (
+                    <Check size={13} className="palette-check" />
+                  )}
                 </button>
               ))}
             </div>

@@ -39,10 +39,13 @@ export default function CourseDetailView({
   courseId,
   dash,
   onBack,
+  onPick,
 }: {
   courseId: string;
   dash: Dashboard;
   onBack: () => void;
+  /** 点作业卡片打开详情弹窗（正文、附件、得分） */
+  onPick: (a: Assignment) => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('ddl');
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -162,7 +165,7 @@ export default function CourseDetailView({
       )}
 
       {tab === 'ddl' && (
-        <DdlGroups assignments={data.assignments} courses={dash.courses} />
+        <DdlGroups assignments={data.assignments} courses={dash.courses} onPick={onPick} />
       )}
 
       {tab === 'score' && <ScoreTab assignments={data.assignments} />}

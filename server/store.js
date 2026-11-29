@@ -18,9 +18,10 @@ const DEFAULTS = {
   jw: { token: '', cookie: '', savedAt: 0 },
   settings: {
     theme: 'auto',
+    palette: 'tongji',
     ddlHorizonDays: 21,
     hideCompleted: true,
-    gpaScale: '4.0',
+    gpaScale: '5.0',
     notifications: true,
     replayUrl:
       'https://look.tongji.edu.cn/education/?tenant_code=222#/home?menu_code=C-wdkc,-1',
