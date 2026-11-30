@@ -5,9 +5,15 @@
  * 标题 + 发布时间 + 正文（富文本 HTML）。列表按发布时间倒序，点开拉详情并清洗后渲染。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Megaphone, ChevronDown, RefreshCw, ExternalLink } from 'lucide-react';
+import { Megaphone, ChevronDown, RefreshCw, ExternalLink, AlertCircle, Loader2 } from 'lucide-react';
 import { sanitizeHtml } from '../lib/sanitize';
-import { loadNoticeDetail, loadNotices, type JwNotice } from '../lib/jwClient';
+import {
+  jwStatus,
+  loadNoticeDetail,
+  loadNotices,
+  loginJw,
+  type JwNotice,
+} from '../lib/jwClient';
 import { isNative } from '../lib/platform';
 import { tjAuth } from '../lib/tjAuth';
 
@@ -32,11 +38,20 @@ export default function AnnouncementsView() {
   const [open, setOpen] = useState<number | null>(null);
   const [detail, setDetail] = useState<JwNotice | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [hasSession, setHasSession] = useState<boolean | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const native = isNative();
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError('');
     try {
+      const st = await jwStatus();
+      setHasSession(st.token);
+      if (!st.token) {
+        setList([]);
+        return;
+      }
       const r = await loadNotices(1, 30);
       setList(r.list);
       setTotal(r.total);
@@ -50,6 +65,20 @@ export default function AnnouncementsView() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function connect() {
+    setConnecting(true);
+    setError('');
+    try {
+      await loginJw();
+      setHasSession(true);
+      await load(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setConnecting(false);
+    }
+  }
 
   async function toggle(n: JwNotice) {
     if (open === n.id) {
@@ -72,6 +101,33 @@ export default function AnnouncementsView() {
     const url = 'https://1.tongji.edu.cn/';
     if (isNative()) await tjAuth.openWeb({ url, title: '通知公告' });
     else window.open(url, '_blank', 'noopener');
+  }
+
+  if (hasSession === false) {
+    return (
+      <div className="empty card" style={{ marginTop: 10 }}>
+        <AlertCircle size={26} />
+        <div>还没有连接教务处</div>
+        <div className="subtle" style={{ fontSize: 12, maxWidth: 420, textAlign: 'center' }}>
+          通知公告来自 1.tongji.edu.cn，需要单独授权一次。
+          {native ? '点下面按钮会打开统一身份认证。' : '点下面按钮会弹出浏览器窗口，登录完成后自动关闭。'}
+        </div>
+        {error && (
+          <div className="subtle" style={{ fontSize: 12, color: 'var(--danger)' }}>
+            {error}
+          </div>
+        )}
+        <button
+          className="btn btn-sm"
+          data-variant="primary"
+          onClick={() => void connect()}
+          disabled={connecting}
+        >
+          {connecting ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
+          {connecting ? '等待登录…' : '登录教务处'}
+        </button>
+      </div>
+    );
   }
 
   if (loading) {

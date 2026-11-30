@@ -41,7 +41,8 @@ export type Route =
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
-  if (!h) return { name: 'home' };
+  // 进 App 先看课表：一天里最常被查的就是「下节课在哪」
+  if (!h) return { name: 'timetable' };
   const [seg, arg] = h.split('/');
   switch (seg) {
     case 'courses':
@@ -223,7 +224,7 @@ export default function App() {
             </svg>
           </div>
           <div className="brand-text">
-            <div className="brand-name">TJCanvas</div>
+            <div className="brand-name">济课</div>
             <div className="brand-sub">Tongji 课程中枢</div>
           </div>
         </div>

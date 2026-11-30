@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">TJCanvas</string>
-    <string name="title_activity_main">TJCanvas</string>
+    <string name="app_name">济课</string>
+    <string name="title_activity_main">济课</string>
     <string name="package_name">cn.tjcanvas.app</string>
     <string name="custom_url_scheme">cn.tjcanvas.app</string>
 </resources>

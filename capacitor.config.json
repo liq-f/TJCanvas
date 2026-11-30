@@ -1,6 +1,6 @@
 {
   "appId": "cn.tjcanvas.app",
-  "appName": "TJCanvas",
+  "appName": "济课",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {

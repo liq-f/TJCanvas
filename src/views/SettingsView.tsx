@@ -303,7 +303,7 @@ export default function SettingsView({
           </div>
           <div className="form-hint" style={{ lineHeight: 1.9 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
-              <Sparkles size={12} /> TJCanvas 1.0 · {native ? 'Android 客户端' : '本地桌面端'}
+              <Sparkles size={12} /> 济课 1.0.0 · {native ? 'Android 客户端' : '本地桌面端'}
             </div>
             非官方客户端，与同济大学及 Instructure 无关。
             <br />

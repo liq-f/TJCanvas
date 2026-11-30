@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "TJCanvas — 同济 Canvas 客户端（桌面 Web + Android App）",
+  "description": "济课 — 同济课程中枢（桌面 Web + Android App）",
   "scripts": {
     "dev": "concurrently -n server,web -c blue,magenta \"node server/index.js\" \"vite\"",
     "build": "node scripts/clean.mjs dist && vite build",

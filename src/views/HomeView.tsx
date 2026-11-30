@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
-  Flame,
   Megaphone,
   Sparkles,
   Timer,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { Assignment, Dashboard } from '../lib/api';
 import { DdlGroups } from '../components/Ddl';
+import WeekBoard from '../components/WeekBoard';
 import {
   courseColor,
   fmtDay,
@@ -75,8 +75,6 @@ export default function HomeView({
     };
   }, [dash.assignments]);
 
-  const loadMax = Math.max(1, ...dash.stats.load.map((l) => l.count));
-
   return (
     <div className="fade-in">
       <div className="hero">
@@ -134,38 +132,12 @@ export default function HomeView({
       </div>
 
       <div className="section" style={{ marginTop: 20 }}>
-        <div className="card load-card">
-          <div className="load-head">
-            <div className="load-title">未来两周任务负载</div>
-            <div className="load-legend">
-              <Flame size={11} style={{ verticalAlign: -1, color: 'var(--accent-2)' }} /> 密集日
-            </div>
-          </div>
-          <div className="load-bars">
-            {dash.stats.load.map((l, i) => {
-              const d = new Date(l.date);
-              const isToday = i === 0;
-              const h = l.count === 0 ? 4 : 12 + (l.count / loadMax) * 62;
-              return (
-                <div
-                  className="load-col"
-                  key={l.date}
-                  data-today={isToday}
-                  data-hot={l.count >= 2}
-                  data-zero={l.count === 0}
-                  title={`${d.getMonth() + 1}/${d.getDate()} · ${l.count} 项`}
-                >
-                  <div className="load-bar" style={{ height: h }}>
-                    <span className="load-n">{l.count || ''}</span>
-                  </div>
-                  <span className="load-x">
-                    {isToday ? '今' : `${d.getMonth() + 1}/${d.getDate()}`}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <WeekBoard
+          assignments={dash.assignments}
+          courses={dash.courses}
+          onPick={onPick}
+          onAll={onAllDdl}
+        />
       </div>
 
       <div className="cols" style={{ marginTop: 26 }}>

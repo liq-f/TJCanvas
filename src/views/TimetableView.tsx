@@ -364,10 +364,8 @@ export default function TimetableView() {
         <div className="tt-head-main">
           <div className="tt-page-name">我的课表</div>
           <div className="tt-title">
-            第 {week} 周
-            <span className="tt-tag" data-now={isThisWeek}>
-              （{isThisWeek ? '本周' : '非本周'}）
-            </span>
+            <span className="tt-week">第 {week} 周</span>
+            {!isThisWeek && <span className="tt-tag">非本周</span>}
             {calendar && week !== calendar.currentWeek && (
               <button className="tt-back" onClick={() => setWeek(calendar.currentWeek)}>
                 回到本周
