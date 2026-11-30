@@ -85,16 +85,16 @@ jobs:
         run: |
           mkdir -p out
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk out/Jike.apk
             cp android/app/build/outputs/apk/release/app-release.apk out/TJCanvas.apk
-            cp android/app/build/outputs/apk/release/app-release.apk out/TJCanvas-release.apk
           fi
-          cp android/app/build/outputs/apk/debug/app-debug.apk out/TJCanvas-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/Jike-debug.apk
           ls -lh out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TJCanvas-apk
+          name: Jike-apk
           path: out/*.apk
           retention-days: 30
 
@@ -107,18 +107,18 @@ jobs:
 
       # main 分支每次推送都更新一个固定的 latest release，
       # 下载地址永远是这个，不用每次去找新的构建：
-      # https://github.com/liq-f/TJcanvas/releases/latest/download/TJCanvas.apk
+      # https://github.com/liq-f/TJCanvas/releases/latest/download/Jike.apk
       - name: Publish rolling latest release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: TJCanvas 最新构建
+          name: 济课 最新构建
           body: |
             自动构建自 `main` 分支（commit `${{ github.sha }}`）。
 
-            下载下面的 **TJCanvas.apk**，在手机上点开安装即可
+            下载下面的 **Jike.apk**，在手机上点开安装即可
             （首次需要在系统设置里允许「安装未知来源应用」）。
           files: out/*.apk
-          prerelease: true
-          make_latest: false
+          prerelease: false
+          make_latest: true
