@@ -1,18 +1,29 @@
-"""把 shots/icon-master.png 装进 Android 工程的各密度资源。
+"""把 make-icon.py 产出的图装进 Android 工程的各密度资源。
 
-- ic_launcher.png            旧版方形图标（圆角 22%）
-- ic_launcher_round.png      圆形图标
-- ic_launcher_foreground.png 自适应图标前景（满幅插画，系统按遮罩裁）
-- splash.png                 启动图：品牌底色 + 居中校门
+输入（都由 make-icon.py 生成）
+  shots/icon-master.png      1024 方形满幅 —— 旧版方形图标、启动图
+  shots/icon-round.png       1024 圆形版    —— 旧版圆形图标
+  shots/icon-foreground.png  1024 透明前景  —— 自适应图标前景
+
+输出
+  mipmap-*/ic_launcher.png            旧版方形（圆角 22%）
+  mipmap-*/ic_launcher_round.png      旧版圆形
+  mipmap-*/ic_launcher_foreground.png 自适应前景（透明底，108dp）
+  drawable*/splash.png                启动图：同济蓝渐变 + 居中校门
 """
 from PIL import Image, ImageDraw
 import os
 
 ROOT = 'android/app/src/main/res'
-MASTER = Image.open('shots/icon-master.png').convert('RGB')
 
-BRAND_TOP = (18, 96, 168)
-BRAND_BOT = (8, 56, 108)
+MASTER = Image.open('shots/icon-master.png').convert('RGB')
+ROUND = Image.open('shots/icon-round.png').convert('RGBA')
+FG = Image.open('shots/icon-foreground.png').convert('RGBA')
+
+# 同济蓝
+BRAND_TOP = (23, 110, 190)   # #176EBE
+BRAND_BOT = (6, 56, 107)     # #06386B
+BRAND_FLAT = (11, 90, 168)   # #0B5AA8
 
 DENS = {
     'mdpi': 1.0,
@@ -74,24 +85,34 @@ for dens, scale in DENS.items():
     legacy = int(round(48 * scale))
     master_small = MASTER.resize((legacy, legacy), Image.LANCZOS)
     rounded(master_small, 0.22).save(os.path.join(d, 'ic_launcher.png'))
-    circle(master_small).save(os.path.join(d, 'ic_launcher_round.png'))
 
+    # 圆形图标用专门的圆形版，避免把方形图硬裁成圆
+    round_small = ROUND.resize((legacy, legacy), Image.LANCZOS)
+    round_small.save(os.path.join(d, 'ic_launcher_round.png'))
+
+    # 自适应前景：直接用透明版，系统按遮罩裁
     fg = int(round(108 * scale))
-    MASTER.resize((fg, fg), Image.LANCZOS).convert('RGBA').save(
-        os.path.join(d, 'ic_launcher_foreground.png')
-    )
+    FG.resize((fg, fg), Image.LANCZOS).save(os.path.join(d, 'ic_launcher_foreground.png'))
 
 for folder, (w, h) in SPLASH.items():
     d = os.path.join(ROOT, folder)
     os.makedirs(d, exist_ok=True)
     bg = vgrad(w, h, BRAND_TOP, BRAND_BOT)
-    side = int(min(w, h) * 0.42)
+    side = int(min(w, h) * 0.40)
     icon = MASTER.resize((side, side), Image.LANCZOS)
-    # 图标带一点圆角，放在正中偏上
-    icon = rounded(icon, 0.24)
+    icon = rounded(icon, 0.22)
     x = (w - side) // 2
-    y = int(h * 0.5 - side * 0.58)
+    y = int(h * 0.5 - side * 0.60)
     bg.paste(icon, (x, y), icon)
     bg.save(os.path.join(d, 'splash.png'))
+
+# 自适应图标底色
+with open(os.path.join(ROOT, 'values', 'ic_launcher_background.xml'), 'w', encoding='utf-8') as f:
+    f.write(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        '    <color name="ic_launcher_background">#0B5AA8</color>\n'
+        '</resources>\n'
+    )
 
 print('installed')

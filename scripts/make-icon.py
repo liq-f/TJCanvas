@@ -1,268 +1,264 @@
-"""生成 TJCanvas 应用图标：同济校门（四平路正门）。
+"""生成济课（TJCanvas）应用图标：同济四平路校区正门。
 
-照参考图的实测比例（把 789×291 的参考图归一化后量一遍）：
-  · 门楼横跨 x = 0.105 → 0.895，檐板顶 y = 0.300，地面 y = 0.845
-  · 檐板很薄（0.300 → 0.352），两侧各出挑 0.016
-  · 横梁 0.352 → 0.545，中央是「同济大学」石匾，两侧各一块浮雕花板
-  · 四根粗方柱：外侧两根最宽（0.088），中间两根略窄（0.072）
-  · 三个门洞：中央 0.250，两侧 0.070
-  · 门楼背后是整片明亮的绿荫，树冠高出檐板，顶部留一条天空
-  · 门前两侧绿篱，中间让出通往校门的路；地面是浅色铺装
-  · 中央门洞里是林荫道，尽头透亮，两个人正往里走
+设计依据
+  · 门楼形制取自四平路 1239 号正门实景：薄檐板出挑、通长横梁、中央「同济大学」石匾、
+    两侧浮雕花板、四根粗方柱夹三个门洞（中洞宽、两侧窄）、柱础外扩
+  · 配色取自同济官网视觉：#0B5AA8 同济蓝为主，亮部 #176EBE、暗部 #06386B；
+    #F4792C 同济橙只用在门洞里透出的暖光上，不抢主体
+  · 白石门楼靠明度差立起来：受光面近白、侧面压灰、柱础压深，不用描边
+  · 三个门洞都透出校园里的暖光，中洞最亮、能看见一条往里去的路
 
-风格：明亮插画，绿有层次（暗部→中间调→受光的高光叶团），不用描边。
-用 PIL 直接画，4 倍超采样后 LANCZOS 缩小（没有可用的图片生成服务）。
+三种输出
+  shots/icon-master.png      1024 方形满幅（旧版图标、启动图）
+  shots/icon-round.png       1024 圆形版（旧版 ic_launcher_round）
+  shots/icon-foreground.png  1024 透明前景（自适应图标；门楼对角线恰好落在 72dp 安全圆内）
 """
 from PIL import Image, ImageDraw, ImageFilter
-import random
+import math
 
 S = 1024
 SS = 4
 W = S * SS
 
-# ---------- 调色 ----------
-SKY_TOP = (58, 138, 206)
-SKY_BOT = (24, 88, 152)
+# ---------- 同济蓝 ----------
+BLUE_HI = (23, 110, 190)     # #176EBE
+BLUE = (11, 90, 168)         # #0B5AA8 同济蓝
+BLUE_MID = (10, 74, 140)     # #0A4A8C
+BLUE_DEEP = (6, 56, 107)     # #06386B
+ORANGE = (244, 121, 44)      # #F4792C 同济橙
 
-STONE = (250, 251, 253)
-STONE_LT = (255, 255, 255)
-STONE_MID = (233, 239, 246)
-STONE_DARK = (198, 209, 224)
-STONE_DEEP = (160, 176, 199)
-SEAM = (216, 225, 237)
+# ---------- 白石 ----------
+STONE_HI = (255, 254, 251)
+STONE = (247, 245, 239)
+STONE_MID = (232, 229, 219)
+STONE_DARK = (206, 202, 189)
+STONE_DEEP = (172, 167, 151)
+SEAM = (221, 217, 205)
+ENGRAVE = (146, 141, 125)
 
-G_DEEP = (32, 74, 52)      # 最暗的树影
-G_DARK = (52, 104, 68)
-G_MID = (80, 140, 86)
-G_LIT = (118, 176, 104)
-G_HI = (160, 206, 126)
-G_TOP = (196, 226, 148)    # 受光最亮的叶尖
+# ---------- 门洞里的暖光 ----------
+WARM_DEEP = (108, 74, 44)
+WARM_MID = (206, 152, 96)
+WARM_LIT = (255, 226, 186)
+WARM_HOT = (255, 244, 224)
 
-PAVE = (238, 242, 248)
-PAVE_2 = (222, 230, 241)
-PAVE_3 = (203, 214, 229)
 
-PATH = (238, 243, 249)
-PATH_2 = (216, 226, 239)
+def px(v):
+    return v * W
 
 
 def lerp(a, b, t):
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
 
-def vgrad(size, top, bot):
-    img = Image.new('RGB', (1, size), top)
+def vgrad(w, h, top, bot):
+    img = Image.new('RGB', (1, h), top)
     d = ImageDraw.Draw(img)
-    for y in range(size):
-        d.point((0, y), lerp(top, bot, y / max(1, size - 1)))
-    return img.resize((size, size), Image.BILINEAR)
+    for y in range(h):
+        d.point((0, y), lerp(top, bot, y / max(1, h - 1)))
+    return img.resize((w, h), Image.BILINEAR)
 
 
-# ---------- 几何（0~1 比例，画的时候乘 W） ----------
-def px(v):
-    return v * W
+def radial_glow(cx, cy, radius, color, peak):
+    """一团柔和的径向光。"""
+    small = 256
+    img = Image.new('L', (small, small), 0)
+    d = ImageDraw.Draw(img)
+    steps = 64
+    for i in range(steps, 0, -1):
+        t = i / steps
+        a = int(peak * (1 - t) ** 2)
+        r = small / 2 * t
+        d.ellipse([small / 2 - r, small / 2 - r, small / 2 + r, small / 2 + r], fill=a)
+    img = img.resize((int(radius * 2), int(radius * 2)), Image.BILINEAR)
+    img = img.filter(ImageFilter.GaussianBlur(radius * 0.06))
+    layer = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    solid = Image.new('RGBA', img.size, color + (255,))
+    solid.putalpha(img)
+    layer.paste(solid, (int(cx - radius), int(cy - radius)))
+    return layer
 
 
-OUT_L, OUT_R = 0.138, 0.862
-CAP_T, CAP_B = 0.322, 0.372
-BEAM_T, BEAM_B = 0.372, 0.560
-BASE_Y = 0.812
-
-CAP_OVER = 0.017
-
-# 四根柱：(左边, 宽)。外侧宽、内侧窄
-COL_W_OUT = 0.088
-COL_W_IN = 0.072
-OPEN_S = 0.070
-OPEN_M = 0.250
+# ---------- 门楼几何（0~1） ----------
+OUT_L, OUT_R = 0.055, 0.945
+CAP_T, CAP_B = 0.226, 0.272
+BEAM_T, BEAM_B = 0.272, 0.494
+BASE_Y = 0.838
+CAP_OVER = 0.011
 
 # 从左往右：外柱 侧洞 内柱 中洞 内柱 侧洞 外柱
+SEG = [
+    ('pier', 0.118),   # 外柱
+    ('open', 0.079),   # 侧洞
+    ('pier', 0.098),   # 内柱
+    ('open', 0.320),   # 中洞
+    ('pier', 0.098),
+    ('open', 0.079),
+    ('pier', 0.118),
+]
+_span = sum(w for _, w in SEG)
+_k = (OUT_R - OUT_L) / _span
+PIERS, OPENINGS = [], []
 _x = OUT_L
-PIERS = []
-OPENINGS = []
-PIERS.append((_x, _x + COL_W_OUT)); _x += COL_W_OUT
-OPENINGS.append((_x, _x + OPEN_S)); _x += OPEN_S
-PIERS.append((_x, _x + COL_W_IN)); _x += COL_W_IN
-OPENINGS.append((_x, _x + OPEN_M)); _x += OPEN_M
-PIERS.append((_x, _x + COL_W_IN)); _x += COL_W_IN
-OPENINGS.append((_x, _x + OPEN_S)); _x += OPEN_S
-PIERS.append((_x, _x + COL_W_OUT)); _x += COL_W_OUT
-# 对齐右端
-_shift = OUT_R - _x
-PIERS = [(a + _shift, b + _shift) for (a, b) in PIERS]
-OPENINGS = [(a + _shift, b + _shift) for (a, b) in OPENINGS]
+for kind, w in SEG:
+    w *= _k
+    if kind == 'pier':
+        PIERS.append((_x, _x + w))
+    else:
+        OPENINGS.append((_x, _x + w))
+    _x += w
 OPEN_SM_1, OPEN_BIG, OPEN_SM_2 = OPENINGS
 
-# 转成像素
-OUT_L, OUT_R = px(OUT_L), px(OUT_R)
-CAP_T, CAP_B = px(CAP_T), px(CAP_B)
-BEAM_T, BEAM_B = px(BEAM_T), px(BEAM_B)
-BASE_Y = px(BASE_Y)
-PIERS = [(px(a), px(b)) for (a, b) in PIERS]
-OPENINGS = [(px(a), px(b)) for (a, b) in OPENINGS]
-OPEN_SM_1, OPEN_BIG, OPEN_SM_2 = OPENINGS
+PLAQUE_L = OPEN_BIG[0] + 0.018
+PLAQUE_R = OPEN_BIG[1] - 0.018
+PLAQUE_T = BEAM_T + 0.029
+PLAQUE_B = BEAM_B - 0.029
 
 
-def puff(d, cx, cy, r, c_lo, c_mid, c_hi, rnd):
-    """一团树冠：暗底 + 中间调 + 偏上偏左的受光。"""
-    d.ellipse([cx - r, cy - r * 0.96, cx + r, cy + r * 0.96], fill=c_lo)
-    r2 = r * 0.80
-    d.ellipse([cx - r2, cy - r2 * 0.92, cx + r2, cy + r2 * 0.92], fill=c_mid)
-    r3 = r * 0.54
-    d.ellipse(
-        [cx - r3 * 1.02, cy - r3 * 1.28, cx + r3 * 0.72, cy + r3 * 0.30],
-        fill=c_hi,
-    )
+def bg_layer():
+    img = vgrad(W, W, BLUE_HI, BLUE_DEEP).convert('RGBA')
+    # 门楼背后一团光，把主体从底色里托出来
+    img.alpha_composite(radial_glow(0.5 * W, 0.40 * W, 0.66 * W, (78, 158, 230), 104))
+    return img
 
 
-def treeline(d):
-    rnd = random.Random(20261130)
-
-    # 先铺一整块绿底，否则树团之间的缝会漏出天空
-    d.rectangle([-0.03 * W, 0.170 * W, 1.03 * W, BASE_Y], fill=G_DARK)
-
-    # 一行行树冠：越往下越大越亮（近处受光）
-    rows = [
-        (0.180, 0.040, 0.086, G_DEEP, G_DARK, G_MID, 1.30),
-        (0.236, 0.038, 0.082, G_DARK, G_MID, G_LIT, 1.34),
-        (0.300, 0.036, 0.078, G_DARK, G_MID, G_LIT, 1.38),
-        (0.368, 0.034, 0.074, G_MID, G_LIT, G_HI, 1.40),
-        (0.444, 0.034, 0.070, G_MID, G_LIT, G_HI, 1.42),
-        (0.526, 0.032, 0.066, G_MID, G_LIT, G_HI, 1.44),
-        (0.612, 0.032, 0.062, G_LIT, G_HI, G_TOP, 1.46),
-        (0.700, 0.030, 0.058, G_LIT, G_HI, G_TOP, 1.50),
-        (0.786, 0.030, 0.054, G_HI, G_TOP, G_TOP, 1.54),
-    ]
-    for (cy0, rmin, rmax, lo, mid, hi, step) in rows:
-        xx = -0.16 * W
-        while xx < 1.16 * W:
-            r = rnd.uniform(rmin, rmax) * W
-            cy = px(cy0) + rnd.uniform(-0.012, 0.012) * W
-            puff(d, xx, cy, r, lo, mid, hi, rnd)
-            xx += r * step
-
-    # 树荫：越靠近地面越暗（否则门洞透出来一片浅绿，读成白墙）
-    shade = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shade)
-    y0, y1 = 0.470 * W, BASE_Y
-    steps = 90
+def ground_layer():
+    """门前地面：比背景更沉，中央有一片门楼透下来的暖光。"""
+    g = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(g, 'RGBA')
+    top = px(BASE_Y)
+    steps = 120
     for i in range(steps):
         t = i / (steps - 1)
-        yy = y0 + (y1 - y0) * t
-        a = int(150 * (t ** 1.5))
-        sd.rectangle([0, yy, W, yy + (y1 - y0) / steps + 2], fill=(14, 44, 30, a))
-    d.bitmap((0, 0), shade.split()[-1], fill=None) if False else None
-    d._image.paste(  # type: ignore[attr-defined]
-        Image.alpha_composite(d._image.crop((0, 0, W, W)), shade).crop((0, 0, W, W)),
-        (0, 0),
+        yy = top + (W - top) * t
+        c = lerp(BLUE_MID, BLUE_DEEP, t ** 0.8)
+        d.rectangle([0, yy, W, yy + (W - top) / steps + 2], fill=c + (255,))
+    g.alpha_composite(
+        radial_glow(0.5 * W, px(BASE_Y) + 0.028 * W, 0.34 * W, (150, 190, 235), 62)
     )
+    return g
 
-    # 少量更亮的高光叶团，打破均匀
-    rnd2 = random.Random(7)
-    for _ in range(70):
-        cx = rnd2.uniform(-0.03, 1.03) * W
-        cy = rnd2.uniform(0.20, 0.78) * W
-        r = rnd2.uniform(0.008, 0.020) * W
-        c = rnd2.choice([G_HI, G_TOP, G_HI])
-        d.ellipse([cx - r, cy - r * 0.9, cx + r, cy + r * 0.9], fill=c)
 
-    # ---- 中央门洞里的林荫道 ----
-    l, r = OPEN_BIG
-    cx = (l + r) / 2
-    span = r - l
-    y_top = BEAM_B
+def opening_layer():
+    """门洞内部：中洞透出暖光，两侧门洞是暗的凹进。
 
-    # 门洞地面：整块浅色，底部铺满
-    d.polygon(
-        [
-            (cx - span * 0.30, y_top),
-            (cx + span * 0.30, y_top),
-            (cx + span * 0.52, BASE_Y),
-            (cx - span * 0.52, BASE_Y),
-        ],
-        fill=G_MID,
-    )
-    # 中间的路：上窄下宽
-    d.polygon(
-        [
-            (cx - span * 0.135, y_top),
-            (cx + span * 0.135, y_top),
-            (cx + span * 0.300, BASE_Y),
-            (cx - span * 0.300, BASE_Y),
-        ],
-        fill=PATH,
-    )
-    # 路两侧压一道更深的草
-    for sign in (-1, 1):
-        d.polygon(
-            [
-                (cx + sign * span * 0.135, y_top),
-                (cx + sign * span * 0.300, y_top),
-                (cx + sign * span * 0.430, BASE_Y),
-                (cx + sign * span * 0.300, BASE_Y),
-            ],
-            fill=G_LIT,
-        )
-        d.polygon(
-            [
-                (cx + sign * span * 0.230, y_top),
-                (cx + sign * span * 0.300, y_top),
-                (cx + sign * span * 0.520, BASE_Y),
-                (cx + sign * span * 0.430, BASE_Y),
-            ],
-            fill=G_DARK,
-        )
+    上沿必须比白石横梁暗，否则小尺寸下三个门洞会跟门楼糊成一片白墙。
+    中洞只做竖向渐变 + 一团柔光，不画路面透视线——48dp 下那些线只会变成噪点。
+    """
+    g = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(g, 'RGBA')
+    y_top, y_bot = px(BEAM_B), px(BASE_Y)
+    h = y_bot - y_top
 
-    # 门洞上沿挂下来的树冠（近处的大，柔一点）
-    for sign in (-1, 1):
-        for k in range(3):
-            t = k / 2.0
-            ty = y_top - span * (0.02 + 0.03 * t)
-            tx = cx + sign * span * (0.190 + 0.110 * t)
-            rr = span * (0.150 + 0.060 * t)
-            d.ellipse([tx - rr, ty - rr * 0.90, tx + rr, ty + rr * 0.90], fill=G_DARK)
-            d.ellipse(
-                [tx - rr * 0.72, ty - rr * 0.86, tx + rr * 0.72, ty + rr * 0.34],
-                fill=G_MID,
+    # 中洞：上沿偏暖褐（梁底的阴影），往下迅速转成米白
+    l, r = px(OPEN_BIG[0]), px(OPEN_BIG[1])
+    stops = [
+        (0.00, (78, 58, 38)),
+        (0.14, (150, 118, 82)),
+        (0.34, (226, 200, 166)),
+        (0.55, (252, 240, 218)),
+        (0.80, (246, 230, 202)),
+        (1.00, (228, 208, 176)),
+    ]
+    steps = 160
+    for i in range(steps):
+        t = i / (steps - 1)
+        c = stops[-1][1]
+        for k in range(len(stops) - 1):
+            t0, c0 = stops[k]
+            t1, c1 = stops[k + 1]
+            if t0 <= t <= t1:
+                c = lerp(c0, c1, (t - t0) / max(1e-6, t1 - t0))
+                break
+        yy = y_top + h * t
+        d.rectangle([l, yy, r, yy + h / steps + 2], fill=c + (255,))
+
+    # 两侧门洞：暗凹进，底部略微反光
+    for idx in (0, 2):
+        a, b = OPENINGS[idx]
+        l2, r2 = px(a), px(b)
+        steps = 120
+        for i in range(steps):
+            t = i / (steps - 1)
+            c = lerp((10, 22, 38), (58, 64, 66), t ** 0.7)
+            yy = y_top + h * t
+            d.rectangle([l2, yy, r2, yy + h / steps + 2], fill=c + (255,))
+
+    # 中洞尽头的柔光
+    cx = (px(OPEN_BIG[0]) + px(OPEN_BIG[1])) / 2
+    g.alpha_composite(radial_glow(cx, y_top + h * 0.30, 0.185 * W, WARM_HOT, 110))
+
+    # 门洞上沿压暗，做出梁底的厚度
+    # 注意：ImageDraw 在 RGBA 图上不会做 alpha 混合，只会替换像素。
+    # 直接在这里画半透明色会把不透明的暖光渐变"打穿"，露出底下的蓝色背景，
+    # 看起来就是门洞顶上横着一条蓝带。所以先画到独立图层再 alpha_composite。
+    shade = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shade)
+    for (a, b) in OPENINGS:
+        hh = 0.030 * W
+        for i in range(44):
+            t = i / 43
+            sd.rectangle(
+                [px(a), y_top + hh * t, px(b), y_top + hh * (t + 1 / 43)],
+                fill=(32, 20, 10, int(165 * (1 - t) ** 1.4)),
             )
+    g.alpha_composite(shade)
+
+    # 门洞落在地面上的一摊暖光
+    for idx, (a, b) in enumerate(OPENINGS):
+        l, r = px(a), px(b)
+        w = r - l
+        pool = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(pool)
+        pd.ellipse(
+            [l - w * 0.35, y_bot - 0.006 * W, r + w * 0.35, y_bot + 0.030 * W],
+            fill=WARM_LIT + (90 if idx == 1 else 55,),
+        )
+        pool = pool.filter(ImageFilter.GaussianBlur(W * 0.004))
+        g.alpha_composite(pool)
+
+    return g
 
 
-def gate(d):
-    # ---- 檐板：薄薄一块，两侧出挑 ----
+def gate_layer():
+    g = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    d = ImageDraw.Draw(g, 'RGBA')
     ov = px(CAP_OVER)
-    d.rectangle([OUT_L - ov, CAP_T, OUT_R + ov, CAP_B], fill=STONE_LT)
-    d.rectangle([OUT_L - ov, CAP_T, OUT_R + ov, CAP_T + 0.006 * W], fill=(255, 255, 255))
-    d.rectangle([OUT_L - ov, CAP_B - 0.008 * W, OUT_R + ov, CAP_B], fill=STONE_MID)
-    d.rectangle([OUT_L - ov, CAP_B - 0.0015 * W, OUT_R + ov, CAP_B], fill=STONE_DEEP)
-    # 檐板投在横梁上的阴影
-    d.rectangle([OUT_L, CAP_B, OUT_R, CAP_B + 0.007 * W], fill=STONE_DARK)
+    ol, orr = px(OUT_L), px(OUT_R)
 
-    # ---- 横梁 ----
-    d.rectangle([OUT_L, BEAM_T, OUT_R, BEAM_B], fill=STONE)
-    d.rectangle([OUT_L, BEAM_B - 0.011 * W, OUT_R, BEAM_B], fill=STONE_DARK)
-    d.rectangle([OUT_L, BEAM_B - 0.0018 * W, OUT_R, BEAM_B], fill=STONE_DEEP)
+    # ---- 檐板：薄，两侧出挑 ----
+    d.rectangle([ol - ov, px(CAP_T), orr + ov, px(CAP_B)], fill=STONE_HI)
+    d.rectangle([ol - ov, px(CAP_T), orr + ov, px(CAP_T) + 0.004 * W], fill=(255, 255, 255))
+    d.rectangle([ol - ov, px(CAP_B) - 0.011 * W, orr + ov, px(CAP_B)], fill=STONE_MID)
+    d.rectangle([ol - ov, px(CAP_B) - 0.003 * W, orr + ov, px(CAP_B)], fill=STONE_DARK)
+    d.rectangle([ol - ov, px(CAP_B) - 0.0012 * W, orr + ov, px(CAP_B)], fill=STONE_DEEP)
+
+    # ---- 通长横梁 ----
+    d.rectangle([ol, px(BEAM_T), orr, px(BEAM_B)], fill=STONE)
+    d.rectangle([ol, px(BEAM_T), orr, px(BEAM_T) + 0.012 * W], fill=STONE_MID)
+    d.rectangle([ol, px(BEAM_T), orr, px(BEAM_T) + 0.004 * W], fill=STONE_DARK)
+    d.rectangle([ol, px(BEAM_B) - 0.012 * W, orr, px(BEAM_B)], fill=STONE_DARK)
+    d.rectangle([ol, px(BEAM_B) - 0.0022 * W, orr, px(BEAM_B)], fill=STONE_DEEP)
 
     # 柱位处的石材分缝
     for (a, b) in PIERS:
         for xx in (a, b):
-            d.rectangle([xx - 0.0018 * W, BEAM_T, xx + 0.0018 * W, BEAM_B], fill=SEAM)
+            d.rectangle([px(xx) - 0.0016 * W, px(BEAM_T), px(xx) + 0.0016 * W, px(BEAM_B)], fill=SEAM)
 
     # ---- 中央石匾 ----
-    l, r = OPEN_BIG
-    pl, pr = l + 0.016 * W, r - 0.016 * W
-    pt = BEAM_T + (BEAM_B - BEAM_T) * 0.16
-    pb = BEAM_T + (BEAM_B - BEAM_T) * 0.84
+    pl, pr = px(PLAQUE_L), px(PLAQUE_R)
+    pt, pb = px(PLAQUE_T), px(PLAQUE_B)
     d.rectangle([pl, pt, pr, pb], fill=STONE_MID)
-    d.rectangle([pl, pt, pr, pt + 0.0035 * W], fill=STONE_DEEP)
-    d.rectangle([pl, pb - 0.0035 * W, pr, pb], fill=STONE_DEEP)
-    d.rectangle([pl, pt, pl + 0.0035 * W, pb], fill=STONE_DEEP)
-    d.rectangle([pr - 0.0035 * W, pt, pr, pb], fill=STONE_DEEP)
-    # 「同济大学」四个字（石匾常用楷体，用华文楷体）
+    d.rectangle([pl, pt, pr, pt + 0.0032 * W], fill=STONE_DEEP)
+    d.rectangle([pl, pt, pl + 0.0032 * W, pb], fill=STONE_DARK)
+    d.rectangle([pl, pb - 0.0032 * W, pr, pb], fill=STONE_HI)
+    d.rectangle([pr - 0.0032 * W, pt, pr, pb], fill=STONE_HI)
+
+    # 「同济大学」四字：楷体，按匾宽算字号，一次到位
     try:
         from PIL import ImageFont
 
-        plate_w = pr - pl
-        plate_h = pb - pt
+        plate_w, plate_h = pr - pl, pb - pt
         fpath = None
         for cand in (
             'C:/Windows/Fonts/STKAITI.TTF',
@@ -276,189 +272,213 @@ def gate(d):
             except Exception:
                 continue
         if fpath:
-            fsize = int(plate_h * 0.86)
-            font = ImageFont.truetype(fpath, fsize)
             text = '同济大学'
-            gap = plate_w * 0.020
+            fsize = int(min(plate_h * 0.82, plate_w * 0.92 / 4.24))
+            font = ImageFont.truetype(fpath, fsize)
+            gap = fsize * 0.070
             tw = sum(font.getlength(ch) for ch in text) + gap * 3
-            # 字太宽就缩
-            while tw > plate_w * 0.90 and fsize > 10:
-                fsize -= 4
-                font = ImageFont.truetype(fpath, fsize)
-                tw = sum(font.getlength(ch) for ch in text) + gap * 3
             xx = pl + (plate_w - tw) / 2
             for ch in text:
-                d.text((xx, pt + plate_h * 0.50), ch, font=font, fill=STONE_DEEP, anchor='lm')
+                d.text((xx + fsize * 0.014, pt + plate_h * 0.52 + fsize * 0.014),
+                       ch, font=font, fill=STONE_HI, anchor='lm')
+                d.text((xx, pt + plate_h * 0.52), ch, font=font, fill=ENGRAVE, anchor='lm')
                 xx += font.getlength(ch) + gap
-    except Exception as exc:  # 字体不可用时退回四道刻痕
+    except Exception as exc:
         print('font fallback:', exc)
         for i in range(4):
             xx = pl + (pr - pl) * (0.170 + i * 0.220)
             d.rounded_rectangle(
                 [xx - 0.0072 * W, pt + (pb - pt) * 0.13, xx + 0.0072 * W, pb - (pb - pt) * 0.13],
                 radius=0.0060 * W,
-                fill=STONE_DEEP,
+                fill=ENGRAVE,
             )
 
     # ---- 两侧浮雕花板 ----
     for (a, b) in (OPEN_SM_1, OPEN_SM_2):
-        l2, r2 = a + 0.008 * W, b - 0.008 * W
-        if r2 - l2 < 0.014 * W:
+        l2, r2 = px(a) + 0.009 * W, px(b) - 0.009 * W
+        if r2 - l2 < 0.010 * W:
             continue
-        t2 = BEAM_T + (BEAM_B - BEAM_T) * 0.22
-        b2 = BEAM_T + (BEAM_B - BEAM_T) * 0.78
+        t2 = px(BEAM_T) + (px(BEAM_B) - px(BEAM_T)) * 0.19
+        b2 = px(BEAM_T) + (px(BEAM_B) - px(BEAM_T)) * 0.81
         d.rectangle([l2, t2, r2, b2], fill=STONE_MID)
-        d.rectangle([l2, t2, r2, t2 + 0.0022 * W], fill=STONE_DEEP)
-        d.rectangle([l2, b2 - 0.0022 * W, r2, b2], fill=STONE_DEEP)
+        d.rectangle([l2, t2, r2, t2 + 0.0024 * W], fill=STONE_DEEP)
+        d.rectangle([l2, t2, l2 + 0.0024 * W, b2], fill=STONE_DARK)
+        d.rectangle([l2, b2 - 0.0024 * W, r2, b2], fill=STONE_HI)
+        d.rectangle([r2 - 0.0024 * W, t2, r2, b2], fill=STONE_HI)
+        # 花板上的浅浮雕：上下两道花叶起伏
         mid = (t2 + b2) / 2
-        d.rectangle([l2, mid - 0.0022 * W, r2, mid + 0.0022 * W], fill=STONE_DEEP)
+        hh = (b2 - t2) * 0.26
+        for s in (-1, 1):
+            d.ellipse(
+                [l2 + (r2 - l2) * 0.14, mid + s * hh - hh * 0.46,
+                 l2 + (r2 - l2) * 0.86, mid + s * hh + hh * 0.46],
+                fill=STONE_DARK,
+            )
+            d.ellipse(
+                [l2 + (r2 - l2) * 0.19, mid + s * hh - hh * 0.30,
+                 l2 + (r2 - l2) * 0.81, mid + s * hh + hh * 0.30],
+                fill=STONE_MID,
+            )
+        d.rectangle([l2, mid - 0.0016 * W, r2, mid + 0.0016 * W], fill=STONE_DEEP)
 
     # ---- 四根粗方柱 ----
-    for (l, r) in PIERS:
+    for (a, b) in PIERS:
+        l, r = px(a), px(b)
         w = r - l
-        d.rectangle([l, BEAM_B, r, BASE_Y], fill=STONE)
-        # 上部轻微压暗，做出受光方向
-        d.rectangle([l, BEAM_B, r, BEAM_B + (BASE_Y - BEAM_B) * 0.10], fill=STONE_MID)
-        # 右侧暗面
-        d.rectangle([r - w * 0.26, BEAM_B, r, BASE_Y], fill=STONE_DARK)
-        # 左侧高光
-        d.rectangle([l, BEAM_B, l + w * 0.12, BASE_Y], fill=STONE_LT)
+        d.rectangle([l, px(BEAM_B), r, px(BASE_Y)], fill=STONE)
+        d.rectangle([l, px(BEAM_B), l + w * 0.16, px(BASE_Y)], fill=STONE_HI)
+        d.rectangle([r - w * 0.24, px(BEAM_B), r, px(BASE_Y)], fill=STONE_DARK)
+        d.rectangle([r - w * 0.05, px(BEAM_B), r, px(BASE_Y)], fill=STONE_DEEP)
+        d.rectangle([l, px(BEAM_B), r, px(BEAM_B) + 0.010 * W], fill=STONE_MID)
+        d.rectangle([l, px(BEAM_B), r, px(BEAM_B) + 0.0035 * W], fill=STONE_DARK)
         # 柱身横缝
-        for k in (0.32, 0.60, 0.80):
-            yy = BEAM_B + (BASE_Y - BEAM_B) * k
-            d.rectangle([l + w * 0.03, yy, r - w * 0.04, yy + 0.0022 * W], fill=SEAM)
-        # 柱础
-        bl, br = l - 0.014 * W, r + 0.014 * W
-        d.rectangle([bl, BASE_Y - 0.062 * W, br, BASE_Y], fill=STONE_MID)
-        d.rectangle([bl, BASE_Y - 0.062 * W, br, BASE_Y - 0.050 * W], fill=STONE_LT)
-        d.rectangle([bl, BASE_Y - 0.010 * W, br, BASE_Y], fill=STONE_DARK)
-        d.rectangle([bl, BASE_Y - 0.0022 * W, br, BASE_Y], fill=STONE_DEEP)
-        # 柱身与柱础之间的暗缝
-        d.rectangle([l, BASE_Y - 0.064 * W, r, BASE_Y - 0.062 * W], fill=STONE_DEEP)
+        for k in (0.30, 0.56, 0.78):
+            yy = px(BEAM_B) + (px(BASE_Y) - px(BEAM_B)) * k
+            d.rectangle([l + w * 0.04, yy, r - w * 0.06, yy + 0.0018 * W], fill=SEAM)
+        # 柱础：外扩，压深
+        bl, br = l - 0.013 * W, r + 0.013 * W
+        bt = px(BASE_Y) - 0.055 * W
+        d.rectangle([bl, bt, br, px(BASE_Y)], fill=STONE_MID)
+        d.rectangle([bl, bt, bl + (br - bl) * 0.16, px(BASE_Y)], fill=STONE_HI)
+        d.rectangle([br - (br - bl) * 0.24, bt, br, px(BASE_Y)], fill=STONE_DARK)
+        d.rectangle([bl, bt, br, bt + 0.004 * W], fill=STONE_HI)
+        d.rectangle([bl, px(BASE_Y) - 0.009 * W, br, px(BASE_Y)], fill=STONE_DARK)
+        d.rectangle([bl, px(BASE_Y) - 0.0018 * W, br, px(BASE_Y)], fill=STONE_DEEP)
+        d.rectangle([l, bt - 0.0022 * W, r, bt], fill=STONE_DEEP)
 
     # ---- 门洞上沿石楣 ----
     for (a, b) in OPENINGS:
-        d.rectangle([a, BEAM_B, b, BEAM_B + 0.010 * W], fill=STONE_DEEP)
+        d.rectangle([px(a), px(BEAM_B), px(b), px(BEAM_B) + 0.008 * W], fill=STONE_DEEP)
+
+    return g
 
 
-def hedge(d):
-    """门前两侧绿篱，中间让出通往校门的路。"""
-    top = 0.762 * W
-    l, r = OPEN_BIG
-    cx = (l + r) / 2
-    gap = (r - l) * 0.46
-    bot = BASE_Y + 0.008 * W
+def scene(with_bg):
+    """完整画面：背景（可选）+ 地面 + 门洞 + 倒影 + 薄影 + 门楼 + 暗角。"""
+    img = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+    if with_bg:
+        img.alpha_composite(bg_layer())
+        img.alpha_composite(ground_layer())
 
-    def band(x0, x1):
-        if x1 - x0 < 0.02 * W:
-            return
-        d.rounded_rectangle([x0, top, x1, bot], radius=0.010 * W, fill=G_MID)
-        # 顶面受光
-        d.rounded_rectangle(
-            [x0, top + 0.006 * W, x1, top + 0.024 * W], radius=0.008 * W, fill=G_LIT
+    img.alpha_composite(opening_layer())
+    gate = gate_layer()
+
+    if with_bg:
+        # 地面倒影：取柱础那一小段，镜像后渐隐
+        strip_h = int(0.075 * W)
+        y0 = int(px(BASE_Y)) - strip_h
+        strip = gate.crop((0, y0, W, int(px(BASE_Y))))
+        strip = strip.transpose(Image.FLIP_TOP_BOTTOM)
+        fade = Image.new('L', strip.size, 0)
+        fd = ImageDraw.Draw(fade)
+        for i in range(strip_h):
+            fd.rectangle([0, i, W, i + 1], fill=int(52 * (1 - i / strip_h) ** 1.4))
+        strip.putalpha(
+            Image.composite(strip.getchannel('A'), Image.new('L', strip.size, 0), fade)
         )
-        d.rounded_rectangle(
-            [x0, top + 0.006 * W, x1, top + 0.014 * W], radius=0.006 * W, fill=G_HI
-        )
-        # 扇贝形的顶边
-        rnd = random.Random(int(x0) & 0xFFFF)
-        xx = x0 + 0.006 * W
-        while xx < x1 - 0.004 * W:
-            rr = rnd.uniform(0.010, 0.016) * W
-            d.ellipse([xx - rr, top - rr * 0.62, xx + rr, top + rr * 0.62], fill=G_LIT)
-            d.ellipse(
-                [xx - rr * 0.66, top - rr * 0.78, xx + rr * 0.66, top + rr * 0.20],
-                fill=G_HI,
+        strip = strip.filter(ImageFilter.GaussianBlur(W * 0.0014))
+        img.alpha_composite(strip, (0, int(px(BASE_Y))))
+
+        # 柱础下的薄影
+        sh = Image.new('RGBA', (W, W), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        for (a, b) in PIERS:
+            sd.ellipse(
+                [px(a) - 0.022 * W, px(BASE_Y) - 0.004 * W,
+                 px(b) + 0.022 * W, px(BASE_Y) + 0.017 * W],
+                fill=(4, 26, 56, 130),
             )
-            xx += rr * 1.24
-        # 底部阴影
-        d.rectangle([x0, bot - 0.010 * W, x1, bot], fill=G_DEEP)
+        sh = sh.filter(ImageFilter.GaussianBlur(W * 0.005))
+        img.alpha_composite(sh)
 
-    band(-0.03 * W, cx - gap)
-    band(cx + gap, 1.03 * W)
+    img.alpha_composite(gate)
 
+    if with_bg:
+        # 四角压暗
+        small = 220
+        vig = Image.new('L', (small, small), 0)
+        vd = ImageDraw.Draw(vig)
+        for i in range(70):
+            t = i / 69
+            inset = t * small * 0.32
+            vd.rectangle(
+                [inset, inset, small - inset, small - inset],
+                outline=int(96 * (1 - t) ** 2),
+                width=2,
+            )
+        vig = vig.filter(ImageFilter.GaussianBlur(small * 0.09)).resize((W, W), Image.BILINEAR)
+        dark = Image.new('RGBA', (W, W), (4, 24, 50, 255))
+        dark.putalpha(vig)
+        img.alpha_composite(dark)
 
-def ground(d):
-    """门前铺装：浅色，带几道透视线。"""
-    d.rectangle([0, BASE_Y, W, W], fill=PAVE)
-    # 近处的横缝
-    for k, alpha in ((0.845, 0), (0.885, 0), (0.935, 0)):
-        yy = px(k)
-        d.rectangle([0, yy, W, yy + 0.004 * W], fill=PAVE_2)
-    # 中央的路面（从门洞往下展开）
-    l, r = OPEN_BIG
-    cx = (l + r) / 2
-    span = r - l
-    d.polygon(
-        [
-            (cx - span * 0.470, BASE_Y),
-            (cx + span * 0.470, BASE_Y),
-            (cx + span * 0.86, W),
-            (cx - span * 0.86, W),
-        ],
-        fill=PATH,
-    )
-    for sign in (-1, 1):
-        d.polygon(
-            [
-                (cx + sign * span * 0.470, BASE_Y),
-                (cx + sign * span * 0.400, BASE_Y),
-                (cx + sign * span * 0.70, W),
-                (cx + sign * span * 0.86, W),
-            ],
-            fill=PATH_2,
-        )
+    return img
 
 
-def draw_all(base, with_ground):
-    d = ImageDraw.Draw(base, 'RGBA')
-
-    green = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-    treeline(ImageDraw.Draw(green, 'RGBA'))
-    green = green.filter(ImageFilter.GaussianBlur(W * 0.0016))
-    base.alpha_composite(green)
-
-    if with_ground:
-        g = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-        ground(ImageDraw.Draw(g, 'RGBA'))
-        base.alpha_composite(g)
-
-    d = ImageDraw.Draw(base, 'RGBA')
-
-    # 门楼在地面上的投影
-    shadow = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-    shd = ImageDraw.Draw(shadow)
-    shd.ellipse(
-        [OUT_L - 0.03 * W, BASE_Y - 0.006 * W, OUT_R + 0.03 * W, BASE_Y + 0.026 * W],
-        fill=(26, 52, 88, 90),
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(W * 0.007))
-    base.alpha_composite(shadow)
-
-    gate(ImageDraw.Draw(base, 'RGBA'))
-
-    h = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-    hedge(ImageDraw.Draw(h, 'RGBA'))
-    h = h.filter(ImageFilter.GaussianBlur(W * 0.0007))
-    base.alpha_composite(h)
-
-    # 顶部一点天光
-    glow = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse(
-        [-W * 0.45, -W * 0.62, W * 1.45, W * 0.18], fill=(150, 210, 255, 20)
-    )
-    glow = glow.filter(ImageFilter.GaussianBlur(W * 0.08))
-    base.alpha_composite(glow)
+def fit_circle(img, radius_frac, canvas=S):
+    """等比缩放，使内容外框的对角线恰好落进半径 radius_frac*canvas 的圆。"""
+    content = img.crop(img.getbbox())
+    cw, ch = content.size
+    k = (2 * radius_frac * canvas) / math.hypot(cw, ch)
+    nw, nh = max(1, int(round(cw * k))), max(1, int(round(ch * k)))
+    small = content.resize((nw, nh), Image.LANCZOS)
+    out = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
+    out.paste(small, ((canvas - nw) // 2, (canvas - nh) // 2), small)
+    return out
 
 
-master = vgrad(W, SKY_TOP, SKY_BOT).convert('RGBA')
-draw_all(master, True)
-master = master.convert('RGB').resize((S, S), Image.LANCZOS)
-master.save('shots/icon-master.png')
-print('master', master.size)
+def fit_box(img, frac, canvas=S):
+    """等比缩放，使内容外框的长边等于 frac*canvas。"""
+    content = img.crop(img.getbbox())
+    cw, ch = content.size
+    k = (frac * canvas) / max(cw, ch)
+    nw, nh = max(1, int(round(cw * k))), max(1, int(round(ch * k)))
+    small = content.resize((nw, nh), Image.LANCZOS)
+    out = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
+    out.paste(small, ((canvas - nw) // 2, (canvas - nh) // 2), small)
+    return out
 
-fg = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-draw_all(fg, False)
-fg_out = fg.resize((S, S), Image.LANCZOS)
-fg_out.save('shots/icon-foreground.png')
-print('foreground', fg_out.size, 'bbox', fg_out.getbbox())
+
+def circle_mask(canvas, radius_frac=0.5):
+    ss = 4
+    m = Image.new('L', (canvas * ss, canvas * ss), 0)
+    r = canvas * ss * radius_frac
+    c = canvas * ss / 2
+    ImageDraw.Draw(m).ellipse([c - r, c - r, c + r, c + r], fill=255)
+    return m.resize((canvas, canvas), Image.LANCZOS)
+
+
+# ---------- 输出 ----------
+full = scene(True).convert('RGB').resize((S, S), Image.LANCZOS)
+full.save('shots/icon-master.png')
+print('master', full.size)
+
+# 圆形版：门楼整体缩到圆内，再铺一层蓝底
+gate_only = scene(False)
+round_gate = fit_circle(gate_only, 0.455)
+round_bg = bg_layer().resize((S, S), Image.LANCZOS)
+round_bg.alpha_composite(round_gate)
+round_bg.putalpha(circle_mask(S, 0.5))
+round_bg.save('shots/icon-round.png')
+print('round', round_bg.size)
+
+# 自适应图标前景：对角线落在 72/108 的安全圆里，圆/方/圆角方遮罩都不裁门
+fg = fit_circle(gate_only, 0.3333)
+fg.save('shots/icon-foreground.png')
+print('foreground', fg.size, 'bbox', fg.getbbox())
+
+# 小尺寸预览
+for n in (48, 72, 96):
+    full.resize((n, n), Image.LANCZOS).save(f'shots/icon-preview-{n}.png')
+
+# 自适应遮罩模拟（圆 + 圆角方）
+canvas = Image.new('RGBA', (S, S), BLUE + (255,))
+canvas.alpha_composite(fg)
+sim = canvas.copy()
+sim.putalpha(circle_mask(S, 0.3333))
+sim.resize((192, 192), Image.LANCZOS).save('shots/icon-adaptive-preview.png')
+sq = canvas.copy()
+m2 = Image.new('L', (S * 4, S * 4), 0)
+ImageDraw.Draw(m2).rounded_rectangle([0, 0, S * 4 - 1, S * 4 - 1], radius=S * 4 * 0.18, fill=255)
+sq.putalpha(m2.resize((S, S), Image.LANCZOS))
+sq.resize((192, 192), Image.LANCZOS).save('shots/icon-squircle-preview.png')
+print('previews done')
