@@ -4512,12 +4512,6 @@ a {
     white-space: nowrap;
   }
 
-  /* 手机上格子窄，老师名让位给上课地点 —— 地点比老师更需要看 */
-  .tt-course[data-span='1'] .tt-course-t,
-  .tt-course[data-span='2'] .tt-course-t {
-    display: none;
-  }
-
   /* 地点必须换行显示：一格只有 4 个汉字宽，nowrap 会把「体育中心游泳馆」切成「体育中…」 */
   .tt-course-room {
     display: -webkit-box;

@@ -45,7 +45,16 @@ function colorOf(index: number) {
 const slotKey = (s: ClassSlot) => `${s.day}|${s.start}|${s.end}|${s.name}|${s.room}`;
 
 /** 老师名去掉工号："王占山(01048)" → "王占山" */
-const cleanTeacher = (t?: string) => (t || '').replace(/[（(][^)）]*[)）]/g, '').trim();
+const cleanTeacher = (t?: string) => {
+  const all = (t || '')
+    .replace(/[（(][^)）]*[)）]/g, '')
+    .split(/[,，、;；]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  // 格子只有 4 个汉字宽，多教师只留第一位，其余用 +N 提示
+  if (all.length <= 1) return all[0] || '';
+  return `${all[0]}+${all.length - 1}`;
+};
 
 /**
  * 教室名清理。教务处的 roomName 实际长这样：
@@ -497,7 +506,7 @@ export default function TimetableView() {
               >
                 <span className="tt-course-name">{s.name}</span>
                 {teacher && <span className="tt-course-t">{teacher}</span>}
-                {room && <span className="tt-course-room">{room}</span>}
+                {room && <span className="tt-course-room">@{room}</span>}
               </div>
             );
           })}
