@@ -26,7 +26,7 @@
 
 ## 安装 Android App
 
-从 [Releases](https://github.com/liq-f/TJCanvas/releases/latest) 下载 `济课.apk`，传到手机上点开安装。首次安装需要在系统设置里允许「安装未知来源应用」。
+从 [Releases](https://github.com/liq-f/TJCanvas/releases/latest) 下载 `Jike.apk`，传到手机上点开安装。首次安装需要在系统设置里允许「安装未知来源应用」。
 
 App 里用**学号 + 密码**登录：点「登录」后，原生层会用一个隐藏的 WebView 走完统一身份认证（支持验证码与二次认证），登录成功后 Canvas、录课、教务处三个站点的会话一起建立。密码用 AndroidKeyStore 的 AES-GCM 加密后存在本机 SharedPreferences，**不出设备、不上传**，JS 层也读不到明文。
 
@@ -126,7 +126,7 @@ https://github.com/liq-f/TJCanvas/releases/latest
 直链（点开即下载）：
 
 ```
-https://github.com/liq-f/TJCanvas/releases/latest/download/TJCanvas.apk
+https://github.com/liq-f/TJCanvas/releases/latest/download/Jike.apk
 ```
 
 打 `v*` 标签则会生成正式 Release。想发布签名版，在仓库 Settings → Secrets 里加 `TJCANVAS_KEYSTORE_BASE64`（`base64 -w0 keystore/tjcanvas.jks` 的结果）以及三个密码相关的 secret 即可。
