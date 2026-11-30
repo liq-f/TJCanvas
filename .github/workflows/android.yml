@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+env:
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_HOME: /usr/local/lib/android/sdk
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,7 +29,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
+      # 不用 android-actions/setup-android：新版 runner 的 cmdline-tools 16
+      # 已经没有 `tools` 这个包，那个 action 会直接 exit 1。
+      # runner 镜像自带 Android SDK，这里只补装我们需要的平台和构建工具。
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | head -1)"
+          fi
+          echo "使用 $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: npm ci
@@ -64,13 +80,15 @@ jobs:
           TJCANVAS_KEY_ALIAS: ${{ secrets.TJCANVAS_KEY_ALIAS }}
           TJCANVAS_KEY_PASSWORD: ${{ secrets.TJCANVAS_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
+
       - name: Collect artifacts
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/debug/app-debug.apk out/TJCanvas.apk
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk out/TJCanvas.apk
             cp android/app/build/outputs/apk/release/app-release.apk out/TJCanvas-release.apk
           fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/TJCanvas-debug.apk
           ls -lh out
 
       - name: Upload APK artifact
@@ -88,7 +106,8 @@ jobs:
           generate_release_notes: true
 
       # main 分支每次推送都更新一个固定的 latest release，
-      # 下载地址永远是这个，不用每次去找新的构建。
+      # 下载地址永远是这个，不用每次去找新的构建：
+      # https://github.com/liq-f/TJcanvas/releases/latest/download/TJCanvas.apk
       - name: Publish rolling latest release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
