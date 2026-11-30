@@ -1,14 +1,5 @@
 import { useMemo } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  CalendarClock,
-  CheckCircle2,
-  Megaphone,
-  Sparkles,
-  Timer,
-  TrendingUp,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, Megaphone, Sparkles } from 'lucide-react';
 import type { Assignment, Dashboard } from '../lib/api';
 import { DdlGroups } from '../components/Ddl';
 import WeekBoard from '../components/WeekBoard';
@@ -43,7 +34,7 @@ export default function HomeView({
     return m;
   }, [dash.courses]);
 
-  const { focus, upcoming, todayCount, weekCount, overdueCount } = useMemo(() => {
+  const { focus, upcoming } = useMemo(() => {
     const now = Date.now();
     const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
     const sorted = [...withDue].sort(
@@ -51,27 +42,9 @@ export default function HomeView({
     );
     const nextFocus = sorted.find((a) => new Date(a.due_at!).getTime() > now) || sorted[0];
 
-    const overdue = withDue.filter((a) => new Date(a.due_at!).getTime() < now);
-    const today = withDue.filter((a) => {
-      const d = new Date(a.due_at!);
-      const n = new Date();
-      return (
-        d.getDate() === n.getDate() &&
-        d.getMonth() === n.getMonth() &&
-        d.getFullYear() === n.getFullYear()
-      );
-    });
-    const week = withDue.filter((a) => {
-      const t = new Date(a.due_at!).getTime();
-      return t > now && t < now + 7 * 86400_000;
-    });
-
     return {
       focus: nextFocus,
       upcoming: sorted.filter((a) => new Date(a.due_at!).getTime() > now).slice(0, 8),
-      todayCount: today.length,
-      weekCount: week.length,
-      overdueCount: overdue.length,
     };
   }, [dash.assignments]);
 
@@ -100,35 +73,6 @@ export default function HomeView({
             </div>
           </div>
         )}
-
-        <div className="stats">
-          <Stat
-            label="今日截止"
-            icon={<Timer size={13} />}
-            value={todayCount}
-            unit="项"
-            tone={todayCount > 0 ? 'danger' : undefined}
-          />
-          <Stat
-            label="本周待办"
-            icon={<CalendarClock size={13} />}
-            value={weekCount}
-            unit="项"
-          />
-          <Stat
-            label="已逾期"
-            icon={<AlertCircle size={13} />}
-            value={overdueCount}
-            unit="项"
-            tone={overdueCount > 0 ? 'danger' : undefined}
-          />
-          <Stat
-            label="在修课程"
-            icon={<TrendingUp size={13} />}
-            value={dash.courses.length}
-            unit="门"
-          />
-        </div>
       </div>
 
       <div className="section" style={{ marginTop: 20 }}>
@@ -225,33 +169,6 @@ export default function HomeView({
         </div>
       </div>
 
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  icon,
-  value,
-  unit,
-  tone,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  value: number;
-  unit: string;
-  tone?: string;
-}) {
-  return (
-    <div className="stat" data-tone={tone}>
-      <div className="stat-label">
-        {icon}
-        {label}
-      </div>
-      <div className="stat-value">
-        {value}
-        <small>{unit}</small>
-      </div>
     </div>
   );
 }

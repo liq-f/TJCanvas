@@ -48,19 +48,28 @@ const slotKey = (s: ClassSlot) => `${s.day}|${s.start}|${s.end}|${s.name}|${s.ro
 const cleanTeacher = (t?: string) => (t || '').replace(/[（(][^)）]*[)）]/g, '').trim();
 
 /**
- * 教室名清理：教务处的 roomName 有时带一长串备注，例如
- * "复旦大学邯郸校区【单周】二教214；【双周】在线；【15:25～17:05，第一周自2026年9月7日始】"
- * 格子里放不下，只留第一个地点，去掉方括号备注。
+ * 教室名清理。教务处的 roomName 实际长这样：
+ *   "瑞安楼阶1"
+ *   "瑞安楼403、505、507，物理馆319、301、302"
+ *   "复旦大学邯郸校区【单周】二教214；【双周】在线；【15:25～17:05，第一周自2026年9月7日始】"
+ * 手机格子只有约 39px 宽（一行 4 个汉字），所以只留第一个地点：
+ * 去掉方括号备注和校区前缀，再取第一个顿号/逗号前的楼名+房间号。
  */
 const cleanRoom = (r?: string) => {
-  const parts = (r || '')
-    .split(/[;；]/)
-    .map((x) => x.replace(/【[^】]*】/g, '').trim())
-    .filter(Boolean);
-  let v = parts.slice(0, 2).join(' / ');
-  v = v.replace(/[，,、]\s*$/, '').trim();
-  if (v.length > 22) v = `${v.slice(0, 22)}…`;
-  return v;
+  const first = (r || '')
+    .split(/[;；]/)[0]
+    .replace(/【[^】]*】/g, '')
+    .replace(/复旦大学邯郸校区|复旦邯郸校区|复旦大学|同济大学/g, '')
+    .replace(/邯郸校区|嘉定校区|四平路校区|沪西校区|沪北校区/g, '')
+    .trim();
+  // "瑞安楼403、505、507" → "瑞安楼403"
+  let v = first.split(/[、，,]/)[0].trim();
+  if (v.length > 9) v = `${v.slice(0, 8)}…`;
+  // 在楼名和房间号之间插零宽空格：换行时「瑞安楼 / 403」比「瑞安楼4 / 03」好读
+  return v.replace(
+    /(楼|馆|中心|教学楼|实验楼|阶梯教室)(?=[0-9A-Za-z])/g,
+    '$1\u200b'
+  );
 };
 
 type Cache = {
@@ -488,7 +497,7 @@ export default function TimetableView() {
               >
                 <span className="tt-course-name">{s.name}</span>
                 {teacher && <span className="tt-course-t">{teacher}</span>}
-                {room && <span className="tt-course-room">@{room}</span>}
+                {room && <span className="tt-course-room">{room}</span>}
               </div>
             );
           })}
