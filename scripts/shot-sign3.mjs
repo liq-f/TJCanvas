@@ -1,0 +1,15 @@
+import { connect, pageTarget } from './cdp.mjs';
+import fs from 'node:fs';
+const t = await pageTarget();
+const c = await connect(t.webSocketDebuggerUrl);
+await c.send('Runtime.enable');
+await c.send('Runtime.evaluate', { expression: "location.hash = '#/course/117029'" });
+await new Promise((r) => setTimeout(r, 3000));
+await c.send('Runtime.evaluate', { expression: "[...document.querySelectorAll('.tab')].find(b=>b.textContent.includes('签到'))?.click()" });
+await new Promise((r) => setTimeout(r, 4000));
+await c.send('Runtime.evaluate', { expression: "window.scrollTo(0, 420)" });
+await new Promise((r) => setTimeout(r, 800));
+const shot = await c.send('Page.captureScreenshot', { format: 'png' });
+fs.writeFileSync('shots/sign4.png', Buffer.from(shot.data, 'base64'));
+console.log('ok');
+c.close();

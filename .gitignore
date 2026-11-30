@@ -23,3 +23,7 @@ Thumbs.db
 
 # 调试临时文件
 tmp-*
+
+# 本地探测产物
+.rmtest/
+scan*.txt

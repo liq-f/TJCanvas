@@ -716,3 +716,124 @@ export async function loadCourse(id: string | number): Promise<{
     discussions: [],
   };
 }
+
+/* ------------------------------- 点名签到 --------------------------------- */
+
+/**
+ * 同济的「点名签到」不是 Canvas 原生功能，是挂在课程导航里的 LTI 外部工具
+ * （context_external_tool_54 → /lti-launch/rollcall → /lms/rollcall/）。
+ *
+ * 拿数据的链路（实测约 200ms）：
+ *   1. GET  /courses/<id>/external_tools/54   拿到一张 38 个 hidden input 的
+ *      LTI 表单（含 oauth_* 签名参数）
+ *   2. POST 表单到 /lti-launch/rollcall       返回一个注入 window.accessToken
+ *      的 HTML 外壳，这个 JWT 的 aud 里带学号 + 课程 id + 选课类型
+ *   3. GET  /lms-lti-rollcall-tongji/sign/records/?courseCode=<id>
+ *      带 Authorization: <JWT>，返回签到记录
+ *
+ * 注意：sessionless_launch 拿到的 verifier 链接也能打开，但返回的 HTML 里
+ * 没有 accessToken（前端要靠它再换一次），所以还是走上面这条直路。
+ */
+const ROLLCALL_BASE = `${CANVAS_BASE}/lms-lti-rollcall-tongji`;
+const ROLLCALL_TOOL_ID = 54;
+
+/** 签到状态 → 展示文案与色调，顺序同签到子系统里的 SignStatusCons */
+export const SIGN_STATE_LABEL: Record<string, string> = {
+  NORMAL: '已签到',
+  AMEND: '补签',
+  LATE: '迟到',
+  LEAVE_EARLY: '早退',
+  TRUANT: '旷课',
+  UNNORMAL: '未签到',
+  SICK_LEAVE: '病假',
+  PERSONAL_LEAVE: '事假',
+  LEAVE: '请假',
+  ETC: '其他',
+};
+
+export type SignRecord = {
+  id: string;
+  /** 第几次点名，按学期累计 */
+  rollcallNum: number;
+  state: string;
+  createdDate: string;
+};
+
+async function rollcallToken(courseId: string): Promise<string | null> {
+  const session = await getSession();
+  const cookie = session?.[CANVAS_ORIGIN];
+  const token = await getToken();
+  // LTI 表单只认浏览器会话 Cookie；纯令牌登录拿不到这张表单
+  if (!cookie && !token) return null;
+
+  const headers: Record<string, string> = { Accept: 'text/html' };
+  if (cookie) headers.Cookie = cookie;
+  else if (token) headers.Authorization = `Bearer ${token}`;
+
+  const page = await CapacitorHttp.get({
+    url: `${CANVAS_BASE}/courses/${courseId}/external_tools/${ROLLCALL_TOOL_ID}`,
+    headers,
+    connectTimeout: 20000,
+    readTimeout: 30000,
+  });
+  const html = typeof page.data === 'string' ? page.data : '';
+  if (!html) return null;
+
+  const start = html.indexOf('<form');
+  const end = html.indexOf('</form>', start);
+  if (start < 0 || end < 0) return null;
+  const form = html.slice(start, end + 7);
+  const action = /action="([^"]+)"/.exec(form)?.[1];
+  if (!action) return null;
+
+  const pairs: string[] = [];
+  for (const m of form.matchAll(/<input[^>]*>/g)) {
+    const name = /name="([^"]*)"/.exec(m[0])?.[1];
+    const value = /value="([^"]*)"/.exec(m[0])?.[1] ?? '';
+    if (name) pairs.push(`${encodeURIComponent(name)}=${encodeURIComponent(value)}`);
+  }
+
+  const launched = await CapacitorHttp.post({
+    url: action.replace(/&amp;/g, '&'),
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+    data: pairs.join('&'),
+    connectTimeout: 20000,
+    readTimeout: 30000,
+  });
+  const shell = typeof launched.data === 'string' ? launched.data : '';
+  return /accessToken\s*=\s*"([^"]+)"/.exec(shell)?.[1] ?? null;
+}
+
+/** 拉某门课的点名签到记录（按签到号倒序）。拿不到就返回空数组，不阻塞页面。 */
+export async function loadAttendance(courseId: string | number): Promise<SignRecord[]> {
+  const id = String(courseId).replace(/^course_/, '');
+  if (!(await isLoggedIn())) return [];
+
+  try {
+    const token = await rollcallToken(id);
+    if (!token) return [];
+    const res = await CapacitorHttp.get({
+      url: `${ROLLCALL_BASE}/sign/records/?courseCode=${id}&pageSize=200&pageNum=1&total=0`,
+      headers: { Authorization: token, Accept: 'application/json' },
+      connectTimeout: 20000,
+      readTimeout: 30000,
+    });
+    const body =
+      typeof res.data === 'string'
+        ? (JSON.parse(res.data) as { body?: { dataList?: SignRecord[] } })
+        : (res.data as { body?: { dataList?: SignRecord[] } });
+    const list = body?.body?.dataList;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((r) => r && r.state)
+      .map((r) => ({
+        id: String(r.id || ''),
+        rollcallNum: Number(r.rollcallNum) || 0,
+        state: String(r.state),
+        createdDate: String(r.createdDate || ''),
+      }))
+      .sort((a, b) => b.rollcallNum - a.rollcallNum);
+  } catch {
+    return [];
+  }
+}

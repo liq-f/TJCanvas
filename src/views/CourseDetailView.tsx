@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CalendarDays,
+  CheckCircle2,
+  ClipboardCheck,
   FileText,
   FolderOpen,
   Megaphone,
@@ -12,9 +14,10 @@ import {
   Hash,
   Award,
   TrendingUp,
+  XCircle,
 } from 'lucide-react';
-import type { Announcement, Assignment, Course, Dashboard } from '../lib/api';
-import { api } from '../lib/api';
+import type { Announcement, Assignment, Course, Dashboard, SignRecord } from '../lib/api';
+import { api, SIGN_STATE_LABEL } from '../lib/api';
 import { DdlGroups } from '../components/Ddl';
 import { courseColor, fmtBytes, fmtDay, fmtTime, relTime, splitCourseName } from '../lib/format';
 
@@ -30,6 +33,7 @@ type Detail = {
 const TABS = [
   { key: 'ddl', label: '作业', icon: FileText },
   { key: 'score', label: '成绩', icon: Award },
+  { key: 'sign', label: '签到', icon: ClipboardCheck },
   { key: 'ann', label: '通知', icon: Megaphone },
   { key: 'files', label: '文件', icon: FolderOpen },
   { key: 'replay', label: '录课回看', icon: Video },
@@ -51,6 +55,8 @@ export default function CourseDetailView({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
+  const [signs, setSigns] = useState<SignRecord[] | null>(null);
+  const [signErr, setSignErr] = useState('');
 
   const fallback = useMemo<Detail | null>(() => {
     const c = dash.courses.find((x) => String(x.id) === String(courseId));
@@ -84,6 +90,33 @@ export default function CourseDetailView({
       alive = false;
     };
   }, [courseId]);
+
+  // 换课程时清掉上一门课的签到记录，否则会串课显示
+  useEffect(() => {
+    setSigns(null);
+    setSignErr('');
+  }, [courseId]);
+
+  // 签到记录按需拉：进课程页不预先请求，点开「签到」再取，避免拖慢首屏
+  useEffect(() => {
+    if (tab !== 'sign' || signs !== null) return;
+    let alive = true;
+    setSignErr('');
+    api
+      .attendance(courseId)
+      .then((list) => {
+        if (alive) setSigns(list);
+      })
+      .catch((e) => {
+        if (alive) {
+          setSigns([]);
+          setSignErr((e as Error).message);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tab, courseId, signs]);
 
   const data = detail || fallback;
   if (!data) {
@@ -147,6 +180,7 @@ export default function CourseDetailView({
               <Icon size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
               {t.label}
               {t.key === 'ddl' && ` ${data.assignments.length}`}
+              {t.key === 'sign' && signs && signs.length ? ` ${signs.length}` : ''}
               {t.key === 'ann' && ` ${data.announcements.length}`}
             </button>
           );
@@ -169,6 +203,8 @@ export default function CourseDetailView({
       )}
 
       {tab === 'score' && <ScoreTab assignments={data.assignments} />}
+
+      {tab === 'sign' && <SignTab records={signs} err={signErr} />}
 
       {tab === 'ann' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -304,6 +340,95 @@ export default function CourseDetailView({
         数据来自 canvas.tongji.edu.cn · 最近更新 {fmtDay(new Date(dash.generated_at))}{' '}
         {fmtTime(new Date(dash.generated_at))}
       </div>
+    </div>
+  );
+}
+
+/** 课程内的点名签到：来自同济 LTI 签到子系统，按签到号倒序 */
+function SignTab({ records, err }: { records: SignRecord[] | null; err: string }) {
+  if (records === null) {
+    return (
+      <div className="subtle" style={{ padding: '18px 2px' }}>
+        <Loader2 size={13} style={{ verticalAlign: -2 }} className="spin" /> 正在读取签到记录…
+      </div>
+    );
+  }
+
+  if (!records.length) {
+    return (
+      <div className="empty card">
+        <ClipboardCheck size={24} />
+        <div>这门课还没有签到记录</div>
+        <div className="subtle" style={{ fontSize: 11.5, marginTop: 4 }}>
+          {err || '老师发起点名后，这里会显示每一次的签到状态'}
+        </div>
+      </div>
+    );
+  }
+
+  const ok = records.filter((r) => r.state === 'NORMAL' || r.state === 'AMEND').length;
+  const bad = records.filter((r) => r.state === 'TRUANT' || r.state === 'UNNORMAL').length;
+  const leave = records.filter((r) =>
+    ['LEAVE', 'SICK_LEAVE', 'PERSONAL_LEAVE', 'LATE', 'LEAVE_EARLY'].includes(r.state)
+  ).length;
+
+  return (
+    <div>
+      <div className="score-hero">
+        <div className="score-main">
+          <div className="score-label">已签到</div>
+          <div className="score-big">
+            {ok}
+            <span className="score-of">/ {records.length}</span>
+          </div>
+          <div className="score-sub">
+            {bad ? `缺勤 ${bad} 次` : '没有缺勤'}
+            {leave ? ` · 迟到请假 ${leave} 次` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ overflow: 'hidden', marginTop: 14 }}>
+        {records.map((r, i) => {
+          const good = r.state === 'NORMAL' || r.state === 'AMEND';
+          const neutral = ['LEAVE', 'SICK_LEAVE', 'PERSONAL_LEAVE', 'ETC'].includes(r.state);
+          const Icon = good ? CheckCircle2 : neutral ? ClipboardCheck : XCircle;
+          const tone = good ? 'var(--ok)' : neutral ? 'var(--ink-3)' : 'var(--danger)';
+          return (
+            <div
+              key={r.id || r.rollcallNum}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '12px 16px',
+                borderTop: i === 0 ? 0 : '1px solid var(--line-soft)',
+              }}
+            >
+              <Icon size={15} style={{ color: tone, flex: 'none' }} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 550 }}>第 {r.rollcallNum} 次点名</div>
+                <div className="subtle" style={{ fontSize: 11 }}>
+                  {fmtDay(new Date(r.createdDate))} {fmtTime(new Date(r.createdDate))}
+                </div>
+              </div>
+              <span
+                className="pill"
+                data-tone={good ? 'ok' : neutral ? undefined : 'danger'}
+                style={{ flex: 'none' }}
+              >
+                {SIGN_STATE_LABEL[r.state] || r.state}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {err && (
+        <div className="subtle" style={{ marginTop: 10, fontSize: 11.5 }}>
+          {err}
+        </div>
+      )}
     </div>
   );
 }

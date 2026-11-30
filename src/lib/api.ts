@@ -9,6 +9,7 @@ import {
   getSavedUsername,
   getUser,
   isLoggedIn,
+  loadAttendance,
   loadCourse,
   loadDashboard,
   loginWithPassword,
@@ -16,7 +17,12 @@ import {
   logout as nativeLogout,
   saveSettings as nativeSaveSettings,
   savedCredentials as nativeSavedCredentials,
+  SIGN_STATE_LABEL,
+  type SignRecord,
 } from './nativeApi';
+
+export type { SignRecord };
+export { SIGN_STATE_LABEL };
 
 export type Course = {
   id: number | string;
@@ -160,8 +166,11 @@ export const api = {
           discussions: unknown[];
         }>(`/api/course/${id}`),
 
-  loginToken: (token: string): Promise<{ ok: boolean; user: { name: string } }> =>
-    isNative()
+  /** 点名签到记录（同济 LTI 签到子系统，桌面端没有后端代理，返回空数组） */
+  attendance: (id: string | number): Promise<SignRecord[]> =>
+    isNative() ? loadAttendance(id) : Promise.resolve([]),
+
+  loginToken: (token: string): Promise<{ ok: boolean; user: { name: string } }> =>    isNative()
       ? loginWithToken(token)
       : req<{ ok: boolean; user: { name: string } }>('/api/auth/token', {
           method: 'POST',
