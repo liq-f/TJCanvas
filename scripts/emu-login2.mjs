@@ -1,0 +1,21 @@
+import { connect, pageTarget } from './cdp.mjs';
+const t = await pageTarget();
+const c = await connect(t.webSocketDebuggerUrl);
+await c.send('Runtime.enable');
+const expr = `(async () => {
+  const btns = [...document.querySelectorAll('button')];
+  const open = btns.find(b => (b.innerText||'').includes('立即登录'));
+  if (open) open.click();
+  await new Promise(r => setTimeout(r, 600));
+  const ins = [...document.querySelectorAll('input')];
+  const set = (el, v) => { const d = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value'); d.set.call(el,v); el.dispatchEvent(new Event('input',{bubbles:true})); };
+  const u = ins.find(i => i.type === 'text'); const p = ins.find(i => i.type === 'password');
+  if (u) set(u, '2454436'); if (p) set(p, '320057964Tj');
+  await new Promise(r => setTimeout(r, 400));
+  const go = [...document.querySelectorAll('button')].find(b => (b.innerText||'').trim() === '登录');
+  if (go) go.click(); else return 'nologinbtn';
+  return 'clicked';
+})()`;
+const r = await c.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+console.log(r.result?.value);
+c.close();

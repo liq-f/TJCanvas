@@ -1,0 +1,12 @@
+{
+  "appId": "cn.tjcanvas.app",
+  "appName": "TJCanvas",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,21 @@
+import { chromium } from 'playwright-core';
+const CHROME = 'C:/Users/李权峰/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe';
+const b = await chromium.launch({ executablePath: CHROME, headless: true });
+const slots=[{day:1,start:1,end:2,name:'高等数学(A)上',teacher:'张伟',room:'一教101',code:'',raw:'',campus:0,week:0}];
+const weeks={'1|1|2|高等数学(A)上|一教101':[1,2,3,4,5,6,7,8,9,10,11,12]};
+const nodes=Array.from({length:12},(_,i)=>({node:i+1,begin:'08:00',end:'08:45'}));
+const calendar={id:122,year:2026,term:1,beginDay:0,endDay:0,weekNum:16,teachingWeekStart:1,teachingWeekEnd:16,currentWeek:12};
+const ctx = await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3});
+const p = await ctx.newPage();
+await p.route('**/api/jw/status', r=>r.fulfill({json:{token:true}}));
+await p.route('**/api/jw/calendar', r=>r.fulfill({json:calendar}));
+await p.route('**/api/jw/nodes/*', r=>r.fulfill({json:nodes}));
+await p.route('**/api/jw/timetable*', r=>r.fulfill({json:{source:'semester',slots,weeks}}));
+await p.goto('http://127.0.0.1:5300/#/timetable',{waitUntil:'networkidle'});
+await p.waitForTimeout(1000);
+const m = await p.evaluate(()=>{
+  const g=(s)=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();return {w:Math.round(r.width),sw:e.scrollWidth,cw:e.clientWidth}};
+  return {scroll:g('.tt-scroll'),grid:g('.tt-grid'),cols:getComputedStyle(document.querySelector('.tt-grid')).gridTemplateColumns, row:getComputedStyle(document.querySelector('.tt-grid')).gridAutoRows};
+});
+console.log(JSON.stringify(m));
+await b.close();

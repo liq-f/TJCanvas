@@ -1,0 +1,25 @@
+node_modules/
+dist/
+shots/
+.toolchain/
+*.log
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/app/release/
+android/app/debug/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 调试临时文件
+tmp-*

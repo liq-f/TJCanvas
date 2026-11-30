@@ -1,0 +1,18 @@
+import { chromium } from 'playwright-core';
+const CHROME = 'C:/Users/李权峰/AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe';
+const b = await chromium.launch({ executablePath: CHROME, headless: true });
+const errs = [];
+const d = await b.newContext({ viewport:{width:1440,height:940}, deviceScaleFactor:2 });
+const dp = await d.newPage();
+dp.on('pageerror', e=>errs.push('desktop: '+e));
+await dp.goto('http://127.0.0.1:5300/#/settings', { waitUntil:'networkidle' });
+await dp.waitForTimeout(800);
+await dp.screenshot({ path:'shots/v3/d-settings.png', fullPage:true });
+const m = await b.newContext({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:3 });
+const mp = await m.newPage();
+mp.on('pageerror', e=>errs.push('mobile: '+e));
+await mp.goto('http://127.0.0.1:5300/#/settings', { waitUntil:'networkidle' });
+await mp.waitForTimeout(800);
+await mp.screenshot({ path:'shots/v3/m-settings.png', fullPage:true });
+await b.close();
+console.log('errors:', errs);
