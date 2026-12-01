@@ -38,8 +38,6 @@ https://github.com/liq-f/TJCanvas/releases/latest/download/Jike.apk
 
 装好之后就不用再回来了：**App 每次启动都会检查新版**，发现更新会弹窗，点「立即更新」在应用内下载并拉起安装器。也可以在「设置 → 版本更新」里手动查一次。
 
-版本名固定为 `1.0.0`，靠构建号区分新旧——设置页显示 `v1.0.0 · 第 8 版`，更新弹窗显示 `第 7 版 → 第 8 版`。看到数字变大就是有新版。
-
 App 里用**学号 + 密码**登录：点「登录」后，原生层会用一个隐藏的 WebView 走完统一身份认证（支持验证码与二次认证），登录成功后 Canvas、录课、教务处三个站点的会话一起建立。密码用 AndroidKeyStore 的 AES-GCM 加密后存在本机 SharedPreferences，**不出设备、不上传**，JS 层也读不到明文。
 
 也可以用**访问令牌**（Canvas → 账户 → 设置 → 新建访问令牌）作为备选，适合不想交出密码的场景。
@@ -118,6 +116,8 @@ scripts/            Playwright 截图脚本（开发自检用）
 
 ## 自己构建 APK
 
+**这一节是给想改代码的人看的**，普通用户不需要——直接从 Releases 下 `Jike.apk` 装上就行。自己构建的意思是：把仓库源码拉到电脑上，用 Android 编译工具链在你自己的机器上生成一个 APK 安装包，而不是下载别人编译好的。好处是可以改界面、改功能，或者在你信不过别人的安装包时，自己从头编译一份，确认代码和安装包对得上。
+
 需要 JDK 21 与 Android SDK（platform 34 / build-tools 34.0.0）。
 
 ```bash
@@ -128,6 +128,8 @@ cd android && ./gradlew assembleDebug
 ```
 
 产物在 `android/app/build/outputs/apk/debug/app-debug.apk`。
+
+注意自己编译出来的包是 **debug 签名**，和 Releases 里的正式签名包签名不同，两者不能互相覆盖安装，装之前要先卸载对方那个。
 
 仓库自带 GitHub Actions 工作流（`.github/workflows/android.yml`）：推送到 `main` 会自动构建并更新一个固定的 `latest` Release，下载地址始终是
 
