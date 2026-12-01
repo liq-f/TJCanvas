@@ -1,6 +1,6 @@
 # 济课 · 同济课程中枢
 
-<p align="center"><img src="shots/icon-master.png" width="128" alt="济课"></p>
+<p align="center"><img src="assets/icon.png" width="128" alt="济课"></p>
 
 **济课**（Jìkè）——「同济 + 课」。打开就看到今天上什么课、哪些作业快到期。
 
