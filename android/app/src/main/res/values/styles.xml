@@ -18,5 +18,12 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <!-- Android 12+ 的系统启动画面不吃 android:background，只认下面这两个，
+             不设的话会闪一下系统默认的浅灰，和宣纸底对不上。
+             图标用 ic_launcher_round 而不是 foreground：foreground 四周留着
+             18dp 安全区，系统再套一层圆形遮罩，插画会缩到很小一圈。 -->
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

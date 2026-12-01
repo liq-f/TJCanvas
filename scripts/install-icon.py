@@ -20,9 +20,10 @@ MASTER = Image.open('shots/icon-master.png').convert('RGB')
 ROUND = Image.open('shots/icon-round.png').convert('RGBA')
 FG = Image.open('shots/icon-foreground.png').convert('RGBA')
 
-# 宣纸色，取自插画纸面中位数
-PAPER_TOP = (252, 249, 242)
-PAPER_BOT = (240, 234, 221)
+# 启动图底色。必须和 icon-master 实际落笔的纸色完全一致（tone() 之后是
+# (253,250,240)），否则圆标会在纯色背景上显出一个比背景亮一档的圆。
+PAPER_TOP = (253, 250, 240)
+PAPER_BOT = (253, 250, 240)
 
 DENS = {
     'mdpi': 1.0,
@@ -87,8 +88,9 @@ for folder, (w, h) in SPLASH.items():
     os.makedirs(d, exist_ok=True)
     bg = vgrad(w, h, PAPER_TOP, PAPER_BOT)
     side = int(min(w, h) * 0.44)
-    icon = MASTER.resize((side, side), Image.LANCZOS)
-    icon = rounded(icon, 0.22)
+    # 用圆形版而不是圆角方版：Android 12+ 走 windowSplashScreenAnimatedIcon
+    # 是圆的，两条路径要长得一样，否则同一台机器新旧系统启动画面不一致。
+    icon = ROUND.resize((side, side), Image.LANCZOS)
     x = (w - side) // 2
     y = int(h * 0.5 - side * 0.58)
     bg.paste(icon, (x, y), icon)

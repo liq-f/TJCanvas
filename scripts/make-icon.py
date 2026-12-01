@@ -76,11 +76,17 @@ def tone(img, contrast=1.07, sat=1.10, lift=-3):
 
     插画本身是淡彩，直接缩到桌面尺寸会糊成一片米白，和浅色桌面背景分不开。
     只做很小的提升，不改变水彩的通透感。
+
+    但对比度一提，纸面会被推到 255（实测 251,248,238 → 255,255,244），
+    而启动图和图标底色用的还是原纸色，圆标就会比背景亮一档、露出一个圆。
+    所以提完再把纸面平移回原色，差值只有个位数，观感上察觉不到。
     """
     a = np.asarray(img.convert('RGB')).astype(np.float32)
+    paper = a[2, 2].copy()
     a = (a - 127.5) * contrast + 127.5 + lift
     g = a.mean(axis=2, keepdims=True)
     a = g + (a - g) * sat
+    a += paper - a[2, 2]
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
