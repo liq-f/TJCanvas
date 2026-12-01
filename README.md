@@ -26,7 +26,15 @@
 
 ## 安装 Android App
 
-从 [Releases](https://github.com/liq-f/TJCanvas/releases/latest) 下载 `Jike.apk`，传到手机上点开安装。首次安装需要在系统设置里允许「安装未知来源应用」。
+<p align="left"><img src="assets/qr-download.png" width="160" alt="扫码下载"></p>
+
+手机扫码直接进 Releases，或从 [Releases](https://github.com/liq-f/TJCanvas/releases/latest) 下载 `Jike.apk`，传到手机上点开安装。首次安装需要在系统设置里允许「安装未知来源应用」。
+
+固定直链（链接永远不变，每次 CI 构建都会覆盖）：
+
+```
+https://github.com/liq-f/TJCanvas/releases/latest/download/Jike.apk
+```
 
 装好之后就不用再回来了：**App 每次启动都会检查新版**，发现更新会弹窗，点「立即更新」在应用内下载并拉起安装器。也可以在「设置 → 版本更新」里手动查一次。
 
