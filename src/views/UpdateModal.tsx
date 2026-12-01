@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  APP_VERSION_CODE,
   APP_VERSION_NAME,
   canRequestInstall,
   cancelDownload,
@@ -21,6 +22,14 @@ import {
 } from '../lib/update';
 
 type Phase = 'idle' | 'downloading' | 'ready' | 'installing' | 'error';
+
+/**
+ * 版本号固定是 1.0.0，靠构建号（versionCode）区分新旧。
+ * 两个版本名一样时补上「第 N 版」，否则弹窗会显示成 1.0.0 → 1.0.0。
+ */
+export function verLabel(name: string, code: number): string {
+  return `${name} · 第 ${code} 版`;
+}
 
 export default function UpdateModal({
   info,
@@ -132,7 +141,10 @@ export default function UpdateModal({
               有新版本可用
             </h2>
             <div className="modal-sub" style={{ marginBottom: 0 }}>
-              济课 {APP_VERSION_NAME} → <strong style={{ color: 'var(--ink)' }}>{info.versionName}</strong>
+              济课 {verLabel(APP_VERSION_NAME, APP_VERSION_CODE)} →{' '}
+              <strong style={{ color: 'var(--ink)' }}>
+                {verLabel(info.versionName, info.versionCode)}
+              </strong>
               {info.size > 0 ? ` · ${mb(info.size)}` : ''}
             </div>
           </div>
