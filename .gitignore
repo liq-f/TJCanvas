@@ -16,6 +16,8 @@ android/app/debug/
 *.aab
 *.jks
 *.keystore
+# 密钥说明文件含明文密码，绝不入库
+keystore/
 
 # 系统
 .DS_Store
