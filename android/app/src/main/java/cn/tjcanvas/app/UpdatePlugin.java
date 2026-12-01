@@ -57,7 +57,13 @@ public class UpdatePlugin extends Plugin {
         JSObject ret = new JSObject();
         boolean ok = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ok = getContext().getPackageManager().canRequestPackageInstalls();
+            try {
+                ok = getContext().getPackageManager().canRequestPackageInstalls();
+            } catch (SecurityException e) {
+                // 清单里没声明 REQUEST_INSTALL_PACKAGES 时这里会抛 SecurityException，
+                // 在插件线程里没人接就会把整个 App 打死。按「未授权」处理即可。
+                ok = false;
+            }
         }
         ret.put("granted", ok);
         call.resolve(ret);
