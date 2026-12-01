@@ -24,11 +24,11 @@ import {
 type Phase = 'idle' | 'downloading' | 'ready' | 'installing' | 'error';
 
 /**
- * 版本号固定是 1.0.0，靠构建号（versionCode）区分新旧。
- * 两个版本名一样时补上「第 N 版」，否则弹窗会显示成 1.0.0 → 1.0.0。
+ * 版本号从 1.0.0 起正式发布，之后每次改动都递增版本号（1.0.1、1.1.0 …）。
+ * 只有当新旧版本名完全相同时，才补上「第 N 版」兜底，避免显示成 1.0.0 → 1.0.0。
  */
-export function verLabel(name: string, code: number): string {
-  return `${name} · 第 ${code} 版`;
+export function verLabel(name: string, code: number, sameName = false): string {
+  return sameName ? `${name} · 第 ${code} 版` : name;
 }
 
 export default function UpdateModal({
@@ -143,7 +143,7 @@ export default function UpdateModal({
             <div className="modal-sub" style={{ marginBottom: 0 }}>
               济课 {verLabel(APP_VERSION_NAME, APP_VERSION_CODE)} →{' '}
               <strong style={{ color: 'var(--ink)' }}>
-                {verLabel(info.versionName, info.versionCode)}
+                {verLabel(info.versionName, info.versionCode, info.versionName === APP_VERSION_NAME)}
               </strong>
               {info.size > 0 ? ` · ${mb(info.size)}` : ''}
             </div>
