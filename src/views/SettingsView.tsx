@@ -8,6 +8,7 @@ import {
   CalendarRange,
   MonitorSmartphone,
   Palette,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -18,17 +19,21 @@ import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
 import { jwStatus, loginJw, logoutJw } from '../lib/jwClient';
 import { DEFAULT_PALETTE, PALETTES } from '../lib/theme';
+import { APP_VERSION_CODE, APP_VERSION_NAME, checkUpdate, type UpdateInfo } from '../lib/update';
 
 export default function SettingsView({
   config,
   onChanged,
   onLogin,
   onBack,
+  onShowUpdate,
 }: {
   config: AppConfig;
   onChanged: () => void;
   onLogin: () => void;
   onBack: () => void;
+  /** 手动检查到新版后，交给 App 弹出更新弹窗 */
+  onShowUpdate: (info: UpdateInfo) => void;
 }) {
   const native = isNative();
   const [s, setS] = useState(config.settings);
@@ -37,6 +42,26 @@ export default function SettingsView({
   const [jwOn, setJwOn] = useState<boolean | null>(null);
   const [jwBusy, setJwBusy] = useState(false);
   const [jwMsg, setJwMsg] = useState('');
+  const [upBusy, setUpBusy] = useState(false);
+  const [upMsg, setUpMsg] = useState('');
+
+  async function checkNow() {
+    setUpBusy(true);
+    setUpMsg('');
+    try {
+      const r = await checkUpdate();
+      if (r.status === 'available') {
+        onShowUpdate(r.info);
+        setUpMsg(`发现新版本 ${r.info.versionName}`);
+      } else if (r.status === 'latest') {
+        setUpMsg('已是最新版本');
+      } else {
+        setUpMsg(r.message || '检查失败，请稍后再试');
+      }
+    } finally {
+      setUpBusy(false);
+    }
+  }
 
   useEffect(() => setS(config.settings), [config.settings]);
 
@@ -298,12 +323,43 @@ export default function SettingsView({
         <div className="card side-card">
           <div className="side-head">
             <div className="side-title">
+              <RefreshCw size={13} /> 版本更新
+            </div>
+            <span className="pill" data-tone="ok">
+              v{APP_VERSION_NAME}
+            </span>
+          </div>
+          <div className="switch">
+            <div>
+              <div className="switch-label">当前版本 v{APP_VERSION_NAME}</div>
+              <div className="switch-desc">
+                {native ? '每次启动自动检查，也可以现在手动查一次' : '桌面端不自动更新，手动检查'}
+              </div>
+            </div>
+            <button className="btn btn-sm" onClick={() => void checkNow()} disabled={upBusy}>
+              <RefreshCw size={13} className={upBusy ? 'spin' : undefined} />
+              {upBusy ? '检查中…' : '检查更新'}
+            </button>
+          </div>
+          {upMsg && (
+            <div className="form-hint" style={{ marginTop: 10 }}>
+              {upMsg}
+            </div>
+          )}
+          <div className="form-hint" style={{ marginTop: 8 }}>
+            构建号 {APP_VERSION_CODE} · 更新包来自 GitHub Releases
+          </div>
+        </div>
+
+        <div className="card side-card">
+          <div className="side-head">
+            <div className="side-title">
               <ShieldCheck size={13} /> 关于
             </div>
           </div>
           <div className="form-hint" style={{ lineHeight: 1.9 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
-              <Sparkles size={12} /> 济课 1.0.0 · {native ? 'Android 客户端' : '本地桌面端'}
+              <Sparkles size={12} /> 济课 {APP_VERSION_NAME} · {native ? 'Android 客户端' : '本地桌面端'}
             </div>
             非官方客户端，与同济大学及 Instructure 无关。
             <br />

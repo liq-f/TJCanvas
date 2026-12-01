@@ -26,7 +26,9 @@ import TimetableView from './views/TimetableView';
 import SettingsView from './views/SettingsView';
 import LoginModal from './views/LoginModal';
 import AssignmentModal from './views/AssignmentModal';
+import UpdateModal from './views/UpdateModal';
 import { DdlGroups } from './components/Ddl';
+import { checkUpdate, skippedVersion, skipVersion, markChecked, type UpdateInfo } from './lib/update';
 
 export type Route =
   | { name: 'home' }
@@ -40,9 +42,14 @@ export type Route =
   | { name: 'settings' };
 
 function parseHash(): Route {
-  const h = location.hash.replace(/^#\/?/, '');
+  const raw = location.hash;
   // 进 App 先看课表：一天里最常被查的就是「下节课在哪」
-  if (!h) return { name: 'timetable' };
+  if (!raw || raw === '#') return { name: 'timetable' };
+  const h = raw.replace(/^#\/?/, '');
+  // 注意：'#/' 是「作业首页」的显式路由，不能和「没有 hash」混为一谈。
+  // 之前两者都返回课表，导致点底栏「作业」时先渲染作业、随即被 hashchange
+  // 打回课表，必须点第二次才停得住（第二次 hash 没变化，不再触发 hashchange）。
+  if (!h) return { name: 'home' };
   const [seg, arg] = h.split('/');
   switch (seg) {
     case 'courses':
@@ -89,6 +96,26 @@ export default function App() {
   const [showLogin, setShowLogin] = useState(false);
   const [pick, setPick] = useState<Assignment | null>(null);
   const [q, setQ] = useState('');
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+
+  // 每次启动都查一次有没有新版。失败静默——更新检查不该挡住正常使用。
+  // 用户点过「跳过此版本」的号不再打扰。
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const r = await checkUpdate();
+      if (!alive) return;
+      void markChecked();
+      if (r.status !== 'available') return;
+      const skip = await skippedVersion();
+      if (!alive || skip === r.info.versionCode) return;
+      // 等首屏数据渲染完再弹，避免和加载骨架抢焦点
+      setTimeout(() => alive && setUpdate(r.info), 1200);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onHash = () => setRoute(parseHash());
@@ -423,6 +450,7 @@ export default function App() {
                   onChanged={() => void load()}
                   onLogin={() => setShowLogin(true)}
                   onBack={() => go({ name: 'home' })}
+                  onShowUpdate={(info) => setUpdate(info)}
                 />
               )}
             </>
@@ -462,6 +490,17 @@ export default function App() {
 
       {pick && dash && (
         <AssignmentModal assignment={pick} dash={dash} onClose={() => setPick(null)} />
+      )}
+
+      {update && (
+        <UpdateModal
+          info={update}
+          onClose={() => setUpdate(null)}
+          onSkip={() => {
+            void skipVersion(update.versionCode);
+            setUpdate(null);
+          }}
+        />
       )}
     </div>
   );

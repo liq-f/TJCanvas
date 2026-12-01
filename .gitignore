@@ -27,3 +27,6 @@ tmp-*
 # 本地探测产物
 .rmtest/
 scan*.txt
+
+# 本地测试产物
+local-tests/
