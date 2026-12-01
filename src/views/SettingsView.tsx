@@ -326,12 +326,14 @@ export default function SettingsView({
               <RefreshCw size={13} /> 版本更新
             </div>
             <span className="pill" data-tone="ok">
-              v{APP_VERSION_NAME}
+              v{APP_VERSION_NAME} · 第 {APP_VERSION_CODE} 版
             </span>
           </div>
           <div className="switch">
             <div>
-              <div className="switch-label">当前版本 v{APP_VERSION_NAME}</div>
+              <div className="switch-label">
+                当前版本 v{APP_VERSION_NAME} · 第 {APP_VERSION_CODE} 版
+              </div>
               <div className="switch-desc">
                 {native ? '每次启动自动检查，也可以现在手动查一次' : '桌面端不自动更新，手动检查'}
               </div>
@@ -347,7 +349,7 @@ export default function SettingsView({
             </div>
           )}
           <div className="form-hint" style={{ marginTop: 8 }}>
-            构建号 {APP_VERSION_CODE} · 更新包来自 GitHub Releases
+            版本名固定为 v{APP_VERSION_NAME}，靠后面的「第 N 版」区分新旧 · 更新包来自 GitHub Releases
           </div>
         </div>
 
