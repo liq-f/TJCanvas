@@ -7,7 +7,7 @@ android {
         applicationId "cn.tjcanvas.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
+        versionCode 9
         versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -18,14 +18,30 @@ android {
     }
     signingConfigs {
         release {
-            // 个人发布用的自签名证书；CI 上可通过环境变量覆盖
+            // 个人发布用的自签名证书。
+            // 密码只从环境变量 / 本机 local.properties 读，绝不写进仓库。
             def ksPath = System.getenv('TJCANVAS_KEYSTORE') ?: '../../keystore/tjcanvas.jks'
             def ksFile = file(ksPath)
-            if (ksFile.exists()) {
+
+            // local.properties 不在版本控制里，本机构建时把密码放这儿：
+            //   TJCANVAS_STORE_PASSWORD=xxxx
+            def localProps = new Properties()
+            def lpFile = rootProject.file('local.properties')
+            if (lpFile.exists()) {
+                lpFile.withInputStream { localProps.load(it) }
+            }
+
+            def storePass = System.getenv('TJCANVAS_STORE_PASSWORD') ?: localProps.getProperty('TJCANVAS_STORE_PASSWORD')
+            def keyPass = System.getenv('TJCANVAS_KEY_PASSWORD') ?: localProps.getProperty('TJCANVAS_KEY_PASSWORD') ?: storePass
+            def alias = System.getenv('TJCANVAS_KEY_ALIAS') ?: localProps.getProperty('TJCANVAS_KEY_ALIAS') ?: 'tjcanvas'
+
+            if (ksFile.exists() && storePass) {
                 storeFile ksFile
-                storePassword System.getenv('TJCANVAS_STORE_PASSWORD') ?: 'tjcanvas2026'
-                keyAlias System.getenv('TJCANVAS_KEY_ALIAS') ?: 'tjcanvas'
-                keyPassword System.getenv('TJCANVAS_KEY_PASSWORD') ?: 'tjcanvas2026'
+                storePassword storePass
+                keyAlias alias
+                keyPassword keyPass
+            } else if (ksFile.exists()) {
+                logger.warn("keystore 存在但没提供密码，release 将退化为 debug 签名")
             }
         }
     }
@@ -33,7 +49,8 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (file(System.getenv('TJCANVAS_KEYSTORE') ?: '../../keystore/tjcanvas.jks').exists()) {
+            def ksPath2 = System.getenv('TJCANVAS_KEYSTORE') ?: '../../keystore/tjcanvas.jks'
+            if (file(ksPath2).exists()) {
                 signingConfig signingConfigs.release
             }
         }
