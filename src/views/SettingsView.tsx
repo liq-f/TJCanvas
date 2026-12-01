@@ -19,7 +19,7 @@ import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
 import { jwStatus, loginJw, logoutJw } from '../lib/jwClient';
 import { DEFAULT_PALETTE, PALETTES } from '../lib/theme';
-import { APP_VERSION_CODE, APP_VERSION_NAME, checkUpdate, type UpdateInfo } from '../lib/update';
+import { APP_VERSION_NAME, checkUpdate, type UpdateInfo } from '../lib/update';
 
 export default function SettingsView({
   config,
@@ -326,13 +326,13 @@ export default function SettingsView({
               <RefreshCw size={13} /> 版本更新
             </div>
             <span className="pill" data-tone="ok">
-              v{APP_VERSION_NAME} · 第 {APP_VERSION_CODE} 版
+              v{APP_VERSION_NAME}
             </span>
           </div>
           <div className="switch">
             <div>
               <div className="switch-label">
-                当前版本 v{APP_VERSION_NAME} · 第 {APP_VERSION_CODE} 版
+                当前版本 v{APP_VERSION_NAME}
               </div>
               <div className="switch-desc">
                 {native ? '每次启动自动检查，也可以现在手动查一次' : '桌面端不自动更新，手动检查'}
@@ -349,7 +349,7 @@ export default function SettingsView({
             </div>
           )}
           <div className="form-hint" style={{ marginTop: 8 }}>
-            版本名固定为 v{APP_VERSION_NAME}，靠后面的「第 N 版」区分新旧 · 更新包来自 GitHub Releases
+            更新包来自 GitHub Releases，点「检查更新」可以立刻查一次
           </div>
         </div>
 
