@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "济课 · 同济课程中枢",
+  "short_name": "济课",
+  "description": "同济课程、作业、课表与成绩",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#174a8b",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
