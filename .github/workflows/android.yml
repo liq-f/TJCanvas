@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # 统计机器人每天往 stats/ 提交一次，不该因此重建 APK——
+    # 重建会把 latest release 的资产删掉重传，下载计数归零。见 stats.yml。
+    paths-ignore:
+      - 'stats/**'
   workflow_dispatch:
 
 permissions:
