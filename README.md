@@ -44,6 +44,12 @@ App 里用**学号 + 密码**登录：点「登录」后，原生层会用一个
 
 数据全部留在手机本地（`@capacitor/preferences` + SharedPreferences），请求由原生层直接发往 `canvas.tongji.edu.cn` 与 `1.tongji.edu.cn`，不经过任何中转服务器。
 
+## iPhone 使用
+
+项目也提供了 iPhone 主屏幕网页应用所需的图标与显示配置。发布到可通过 HTTPS 访问的网站后，用 iPhone 的 Safari 打开网站，点「分享」→「添加到主屏幕」即可像 App 一样启动；此方式不需要 Apple Developer 账号，也不经过 App Store。
+
+这不是 IPA 安装包。当前仓库没有配置公开网站和桌面端后端部署，因此还没有可供 iPhone 安装的线上链接；直接打开本地开发服务器也不能替代正式部署。
+
 ## 快速开始
 
 ```bash
@@ -78,7 +84,8 @@ Canvas 里依次打开「账户 → 设置 → 新建访问令牌」，生成后
 
 ### 数据与隐私
 
-- 所有请求由本机直接发往 `canvas.tongji.edu.cn` 与 `1.tongji.edu.cn`，不经过任何第三方服务器。
+- 所有业务请求（课程、作业、成绩、课表、通知）由本机直接发往 `canvas.tongji.edu.cn` 与 `1.tongji.edu.cn`，不经过任何第三方服务器。
+- 唯一的例外是启动时的版本检查：它向 GitHub 取一次 `version.json`，判断有没有新版。这个请求顺带就是使用量统计——GitHub 会记下这个文件被下载了几次，作者据此估算启动次数，**不含任何设备标识、学号或账号信息**，只是"这个文件被请求了第 N 次"的累计数。每日统计公开在 [stats/](stats/README.md)。
 - 桌面端凭据只写在本机 `~/.tjcanvas/config.json`；App 内密码由 AndroidKeyStore 加密后存在 SharedPreferences，JS 层拿不到明文。
 - 登录走的是学校官方的统一身份认证页面，程序只是代替你填表提交，不解析也不外传密码。
 - 请勿在公共电脑上登录。
