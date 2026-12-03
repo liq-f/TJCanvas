@@ -105,6 +105,15 @@ function delta(snapshot, prev, name) {
   return Math.max(0, now.count - before.count);
 }
 
+/** 按日期合并两批 traffic 窗口，同一天取见过的最大值；新批次缺的日期保留旧的 */
+function mergeByDay(old, next) {
+  const out = { ...(old || {}) };
+  for (const [k, v] of Object.entries(next || {})) {
+    if (!out[k] || v.count > out[k].count) out[k] = v;
+  }
+  return out;
+}
+
 async function collect() {
   const today = cnDate();
 
@@ -145,6 +154,14 @@ async function collect() {
   }
 
   const byDate = readDaily();
+  const current = byDate.get(today);
+
+  // 同一天重跑时不能直接覆盖：GitHub 的 traffic 接口在 Actions 里读不到
+  // （GITHUB_TOKEN 没有 traffic 权限，返回 403），如果拿空窗口覆盖掉当天已经存下的
+  // 14 天数据，历史就永久丢了。按日期取最大值合并，谁也盖不掉谁。
+  snapshot.viewsByDay = mergeByDay(current?.viewsByDay, snapshot.viewsByDay);
+  snapshot.clonesByDay = mergeByDay(current?.clonesByDay, snapshot.clonesByDay);
+
   const prev = previousSnapshot(byDate, today);
 
   snapshot.derived = {
@@ -227,6 +244,10 @@ function buildReport(days, byDate) {
 > 两个已知偏差：
 > - 是**下限**。App 在 Release 接口失败时会退回 CDN 上的 \`version.json\`，那条路径不计入。
 > - 每次重新发布 \`latest\` release，资产会被删除重建、计数归零，当天增量记为 \`—\`。
+>
+> 浏览 / 克隆来自 GitHub 的 traffic 接口，它要求仓库管理权限，Actions 自带的 token 读不到
+> （会静默跳过、保留已有数据）。想让它每天自动更新，就在仓库 Secrets 里加一个
+> STATS_TOKEN（个人访问令牌，勾 repo 即可）；不加也能正常跑，只是这两列停在手动运行的那一次。
 
 ## 累计下载
 
