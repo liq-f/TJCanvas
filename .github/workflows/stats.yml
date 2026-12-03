@@ -34,7 +34,10 @@ jobs:
 
       - name: Collect
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # traffic 接口（浏览 / 克隆）要求仓库的管理权限，GITHUB_TOKEN 读不到，会静默跳过。
+          # 想让「浏览 / 独立访客」在云端也自动更新，就在仓库 Secrets 里加一个
+          # STATS_TOKEN（个人访问令牌，repo 权限即可）。没加也能跑，只是这两列不变。
+          GH_TOKEN: ${{ secrets.STATS_TOKEN || secrets.GITHUB_TOKEN }}
         run: node scripts/collect-stats.mjs
 
       - name: Commit
