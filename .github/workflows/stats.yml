@@ -1,0 +1,50 @@
+name: Collect stats
+
+# 每天北京时间 09:10 抓一次使用数据，存进 stats/。
+#
+# 为什么集中在一个 workflow 里做两件事：
+#   1. 下载量趋势   ← Release 各资产的累计 download_count，按天做差
+#   2. 启动次数     ← version.json 的下载增量。App 每次冷启动都会拉它判断有没有新版，
+#                    所以它的增量就是启动次数。不采集任何设备标识。
+#
+# 提交信息里带 [skip ci]，再加上 android.yml 的 paths-ignore，
+# 保证这些统计提交不会触发一次 APK 重新构建（否则 release 资产会被删掉重建，计数归零）。
+
+on:
+  schedule:
+    - cron: '10 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Collect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/collect-stats.mjs
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stats/
+          if git diff --cached --quiet; then
+            echo "今天的数据没有变化，不提交"
+            exit 0
+          fi
+          git commit -m "chore(stats): $(date -u '+%Y-%m-%d') 使用数据 [skip ci]"
+          git push
