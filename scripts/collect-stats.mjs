@@ -170,8 +170,14 @@ async function collect() {
   if (current?.derived && !process.argv.includes('--force')) {
     const kept = {
       ...current,
+      // 累计计数（下载数、star）只会往上走，用这次抓到的更新是对的；
+      // 但 derived 里的增量必须沿用首次抓取，否则区间被拉长、数字会滚。
+      repo: snapshot.repo,
+      releases: snapshot.releases,
       viewsByDay: mergeByDay(current.viewsByDay, snapshot.viewsByDay),
       clonesByDay: mergeByDay(current.clonesByDay, snapshot.clonesByDay),
+      // 增量沿用首次抓取，但「最后更新」应该说这次真的跑过，否则会停在昨天的时刻
+      lastRunAt: snapshot.capturedAt,
       reruns: (current.reruns || 0) + 1,
     };
     byDate.set(today, kept);
@@ -259,6 +265,13 @@ function shortTime(iso) {
   return t.toISOString().slice(5, 16).replace('T', ' ');
 }
 
+/** ISO 时间 → 北京时间的完整写法，给「最后更新」用 */
+function fullTime(iso) {
+  if (!iso) return '—';
+  const t = new Date(new Date(iso).getTime() + 8 * 3600 * 1000);
+  return t.toISOString().slice(0, 16).replace('T', ' ') + '（北京时间）';
+}
+
 function buildReport(days, byDate) {
   const last = days[days.length - 1];
   const latest = byDate.get(last);
@@ -328,7 +341,6 @@ function buildReport(days, byDate) {
 
   const viewDays = Object.keys(mergedViews).sort();
   const viewTotal = viewDays.reduce((n, d) => n + mergedViews[d].count, 0);
-  const viewUnique = viewDays.reduce((n, d) => n + mergedViews[d].uniques, 0);
 
   return `# 济课 · 使用数据
 
@@ -392,9 +404,10 @@ ${viewDays
   )
   .join('\n')}
 
-_累计留档 ${viewDays.length} 天，浏览合计 ${viewTotal} 次、独立访客 ${viewUnique}。_
+_累计留档 ${viewDays.length} 天，浏览合计 ${viewTotal} 次。_
+（独立访客不在这里汇总：同一个访客跨天会被重复计，只有 GitHub 的 14 天窗口能给准确总数。）
 
-_最后更新：${latest.capturedAt}_
+_最后更新：${fullTime(latest.lastRunAt || latest.capturedAt)}_
 `;
 }
 
