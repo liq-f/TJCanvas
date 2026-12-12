@@ -164,11 +164,48 @@ async function collect() {
 
   const prev = previousSnapshot(byDate, today);
 
+  // 同一天重跑：保留当天第一次抓取的整条记录，只把新抓到的 traffic 合并进去。
+  // 增量是「上次抓取 → 这次抓取」的差值，重跑一次区间就被拉长，
+  // 数字会往上滚，等于把两段算进一行。--force 可以强制重算。
+  if (current?.derived && !process.argv.includes('--force')) {
+    const kept = {
+      ...current,
+      viewsByDay: mergeByDay(current.viewsByDay, snapshot.viewsByDay),
+      clonesByDay: mergeByDay(current.clonesByDay, snapshot.clonesByDay),
+      reruns: (current.reruns || 0) + 1,
+    };
+    byDate.set(today, kept);
+    const days = [...byDate.keys()].sort().slice(-KEEP_DAYS);
+    const lines = days.map((d) => JSON.stringify(byDate.get(d)));
+    return { snapshot: kept, days, lines, reused: true };
+  }
+
+  // 增量的区间是「上一次抓取 → 这一次抓取」，长度并不等于一天：
+  // GitHub 的 cron 会漂，实测在 19–32 小时之间。所以除了原始增量，还要把
+  // 区间长度一起存下来，报表里再折算成「每 24 小时」，否则日期之间没法比。
+  const launches = delta(snapshot, prev, 'version.json');
+  const apkDownloads = delta(snapshot, prev, 'Jike.apk');
+  const debugDownloads = delta(snapshot, prev, 'Jike-debug.apk');
+
+  const from = prev?.capturedAt ? new Date(prev.capturedAt) : null;
+  const to = new Date(snapshot.capturedAt);
+  const intervalHours = from ? (to - from) / 3600000 : null;
+
+  /** 按区间长度折算成每 24 小时，区间异常（<1h 或 >7 天）时不给数 */
+  const perDay = (n) =>
+    n === null || !intervalHours || intervalHours < 1 || intervalHours > 168
+      ? null
+      : Math.round((n / intervalHours) * 24 * 10) / 10;
+
   snapshot.derived = {
-    launches: delta(snapshot, prev, 'version.json'),
-    apkDownloads: delta(snapshot, prev, 'Jike.apk'),
-    debugDownloads: delta(snapshot, prev, 'Jike-debug.apk'),
+    launches,
+    apkDownloads,
+    debugDownloads,
     baselineDate: prev ? prev.date : null,
+    baselineCapturedAt: prev?.capturedAt ?? null,
+    intervalHours: intervalHours === null ? null : Math.round(intervalHours * 10) / 10,
+    launchesPerDay: perDay(launches),
+    apkPerDay: perDay(apkDownloads),
   };
 
   byDate.set(today, snapshot);
@@ -179,8 +216,47 @@ async function collect() {
   return { snapshot, days, lines };
 }
 
+/**
+ * 老记录里没有区间长度（那时候还没记），但 capturedAt 一直在。
+ * 这里按「上一条记录的 capturedAt → 这一条的 capturedAt」补出区间与折算值。
+ * 只补算派生字段，不动已记录的原始增量。
+ */
+function backfillIntervals(byDate) {
+  const days = [...byDate.keys()].sort();
+  for (let i = 0; i < days.length; i++) {
+    const s = byDate.get(days[i]);
+    const dv = s.derived;
+    if (!dv) continue;
+    if (dv.intervalHours !== undefined && dv.intervalHours !== null) continue;
+
+    const prev = i > 0 ? byDate.get(days[i - 1]) : null;
+    if (!prev?.capturedAt || !s.capturedAt) continue;
+
+    const hours = (new Date(s.capturedAt) - new Date(prev.capturedAt)) / 3600000;
+    if (!(hours > 0) || hours > 168) continue;
+
+    const round1 = (n) => Math.round(n * 10) / 10;
+    dv.intervalHours = round1(hours);
+    dv.baselineCapturedAt = prev.capturedAt;
+    if (dv.launches !== null && dv.launches !== undefined) {
+      dv.launchesPerDay = round1((dv.launches / hours) * 24);
+    }
+    if (dv.apkDownloads !== null && dv.apkDownloads !== undefined) {
+      dv.apkPerDay = round1((dv.apkDownloads / hours) * 24);
+    }
+  }
+  return byDate;
+}
+
 function num(x) {
   return x === null || x === undefined ? '—' : String(x);
+}
+
+/** ISO 时间 → 北京时间的 MM-DD HH:MM，用于表格里标区间 */
+function shortTime(iso) {
+  if (!iso) return '—';
+  const t = new Date(new Date(iso).getTime() + 8 * 3600 * 1000);
+  return t.toISOString().slice(5, 16).replace('T', ' ');
 }
 
 function buildReport(days, byDate) {
@@ -215,6 +291,23 @@ function buildReport(days, byDate) {
     }
   }
 
+  // 全期汇总：只累加有区间的记录（首次抓取没有区间，不能算进去）
+  let sumLaunches = 0;
+  let sumApk = 0;
+  let sumHours = 0;
+  let firstWithInterval = null;
+  for (const d of days) {
+    const dv = byDate.get(d)?.derived;
+    if (!dv || dv.launches === null || dv.launches === undefined) continue;
+    if (!dv.intervalHours) continue;
+    sumLaunches += dv.launches;
+    sumApk += dv.apkDownloads ?? 0;
+    sumHours += dv.intervalHours;
+    if (!firstWithInterval) firstWithInterval = d;
+  }
+  const perDayOverall = sumHours > 0 ? Math.round((sumLaunches / sumHours) * 24 * 10) / 10 : null;
+  const apkPerDayOverall = sumHours > 0 ? Math.round((sumApk / sumHours) * 24 * 10) / 10 : null;
+
   const rows = days
     .slice(-30)
     .reverse()
@@ -222,10 +315,15 @@ function buildReport(days, byDate) {
       const s = byDate.get(d);
       const dv = s.derived || {};
       const v = mergedViews[d] || {};
-      const c = mergedClones[d] || {};
-      return `| ${d} | ${num(dv.launches)} | ${num(dv.apkDownloads)} | ${num(
-        v.count
-      )} | ${num(v.uniques)} | ${num(c.count)} | ${s.repo?.stars ?? '—'} |`;
+      // 区间写法：12-10 23:16→12-12 00:18
+      const span = dv.intervalHours
+        ? `${shortTime(dv.baselineCapturedAt)}→${shortTime(s.capturedAt)}`
+        : '首次抓取';
+      return `| ${d} | ${span} | ${num(dv.intervalHours)} | ${num(dv.launches)} | ${num(
+        dv.launchesPerDay
+      )} | ${num(dv.apkDownloads)} | ${num(v.count)} | ${num(v.uniques)} | ${
+        s.repo?.stars ?? '—'
+      } |`;
     });
 
   const viewDays = Object.keys(mergedViews).sort();
@@ -249,6 +347,16 @@ function buildReport(days, byDate) {
 > （会静默跳过、保留已有数据）。想让它每天自动更新，就在仓库 Secrets 里加一个
 > STATS_TOKEN（个人访问令牌，勾 repo 即可）；不加也能正常跑，只是这两列停在手动运行的那一次。
 
+## 概览
+
+| 指标 | 值 |
+| --- | ---: |
+| 统计区间 | ${firstWithInterval ?? '—'} 起，共 ${Math.round(sumHours)} 小时 |
+| 启动次数 | ${sumLaunches} |
+| 日均启动 | ${num(perDayOverall)} |
+| APK 新增下载 | ${sumApk} |
+| 日均新增下载 | ${num(apkPerDayOverall)} |
+
 ## 累计下载
 
 | 文件 | 累计下载 |
@@ -260,8 +368,11 @@ ${Object.entries(assetTotal)
 
 ## 最近 30 天
 
-| 日期 | 启动次数 | APK 下载 | 浏览 | 独立访客 | 克隆 | star |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+「区间」是这次增量实际覆盖的时间段——GitHub 的定时任务会漂，实测在 19–32 小时之间，
+所以单看「启动次数」没法在日期之间比较，看「折算/天」那一列。
+
+| 日期 | 区间（北京） | 小时 | 启动 | 折算/天 | APK | 浏览 | 独立访客 | star |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 ${rows.join('\n')}
 
 ## 流量明细
@@ -287,24 +398,29 @@ _最后更新：${latest.capturedAt}_
 `;
 }
 
-const { snapshot, days, lines } = await collect();
+const { snapshot, days, lines, reused } = await collect();
 
 if (DRY) {
   console.log(JSON.stringify(snapshot, null, 2));
 } else {
   fs.mkdirSync(STATS_DIR, { recursive: true });
-  fs.writeFileSync(DAILY, lines.join('\n') + '\n', 'utf8');
 
   const byDate = new Map();
   for (const l of lines) {
     const o = JSON.parse(l);
     byDate.set(o.date, o);
   }
-  fs.writeFileSync(REPORT, buildReport(days, byDate), 'utf8');
+  // 老记录没有区间长度，按相邻两条的 capturedAt 补出来（只算派生字段，不动原始增量）
+  backfillIntervals(byDate);
+
+  const finalDays = [...byDate.keys()].sort().slice(-KEEP_DAYS);
+  const finalLines = finalDays.map((d) => JSON.stringify(byDate.get(d)));
+  fs.writeFileSync(DAILY, finalLines.join('\n') + '\n', 'utf8');
+  fs.writeFileSync(REPORT, buildReport(finalDays, byDate), 'utf8');
 
   console.log(
     `采集完成 ${snapshot.date}：启动 ${num(snapshot.derived.launches)}｜` +
       `APK 下载 ${num(snapshot.derived.apkDownloads)}｜star ${snapshot.repo.stars}｜` +
-      `共 ${lines.length} 天记录`
+      `共 ${finalLines.length} 天记录${reused ? '（当天已抓过，沿用首次结果）' : ''}`
   );
 }
