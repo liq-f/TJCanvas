@@ -91,12 +91,37 @@ type Cache = {
   calendar: CalendarInfo;
 };
 
-const cacheKey = (id: number) => `tj.tt.${id}`;
+/**
+ * 课表只存一份「最近一次成功的课表」。
+ *
+ * 以前按学期 id 分 key，可 semester id 本身要靠一次网络请求才知道，
+ * 于是每次进页面都得先等 `/currentTermCalendar` 回来 —— 有缓存也白搭。
+ * 现在固定一个 key，连校历一起存，进页面先渲染本地这份，再去后台对时。
+ */
+const cacheKey = () => 'tj.tt.last';
 
 /** 缓存结构变了就加 1，旧缓存自动作废，避免拿没有周次信息的课表当全周有课 */
-const CACHE_V = 3;
+const CACHE_V = 4;
+
+/** 超过这个时长就在后台静默重拉一次（不阻塞显示） */
+const AUTO_REFRESH_MS = 12 * 3600 * 1000;
 
 const pad = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * 由校历推算「今天是第几周」。
+ *
+ * 服务端会直接给 `currentWeek`，但那个值一旦写进缓存就会过期 ——
+ * 存了缓存的人下周打开还停在上周。所以缓存路线一律用 `beginDay` 现算：
+ * beginDay 是第 1 周周一的 0 点，往前减就是周数。
+ */
+function weekOf(cal: CalendarInfo): number {
+  if (!cal?.beginDay) return cal?.currentWeek || 1;
+  const n = Math.floor((Date.now() - cal.beginDay) / (7 * DAY)) + 1;
+  const lo = cal.teachingWeekStart || 1;
+  const hi = cal.teachingWeekEnd || cal.weekNum || 20;
+  return Math.min(Math.max(n, lo), hi);
+}
 
 export default function TimetableView() {
   const native = isNative();
@@ -114,63 +139,102 @@ export default function TimetableView() {
   const pageRef = useRef<HTMLDivElement>(null);
   const [rowH, setRowH] = useState(58);
 
-  const load = useCallback(async (force = false) => {
-    setErr('');
-    setLoading(true);
-    setProgress('');
+  /** 只读本机缓存，不碰网络。返回是否命中。 */
+  const applyCache = useCallback(async (): Promise<Cache | null> => {
     try {
-      const cal = await loadCalendar();
-      if (!alive.current) return;
-      setCalendar(cal);
-      setWeek(cal.currentWeek || 1);
-
-      if (!force) {
-        const { value } = await Preferences.get({ key: cacheKey(cal.id) });
-        if (value) {
-          try {
-            const c = JSON.parse(value) as Cache;
-            if (c.v === CACHE_V && c.calendarId === cal.id && c.slots?.length) {
-              setSlots(c.slots);
-              setNodes(c.nodes || []);
-              setWeeks(new Map(Object.entries(c.weeks || {})));
-              setStale(Date.now() - c.savedAt > 12 * 3600 * 1000);
-              setLoading(false);
-              return;
-            }
-          } catch {
-            /* 缓存坏了就重新拉 */
-          }
-        }
-      }
-
-      const [nd, full] = await Promise.all([
-        loadNodes(cal.id),
-        loadTimetable(cal.id, cal.weekNum, (done, total) => {
-          if (alive.current) setProgress(`${done}/${total} 周`);
-        }),
-      ]);
-      if (!alive.current) return;
-      setNodes(nd);
-      setSlots(full.slots);
-      setWeeks(full.weeks);
-      setStale(false);
-
-      const payload: Cache = {
-        v: CACHE_V,
-        calendarId: cal.id,
-        savedAt: Date.now(),
-        slots: full.slots,
-        weeks: Object.fromEntries(full.weeks),
-        nodes: nd,
-        calendar: cal,
-      };
-      await Preferences.set({ key: cacheKey(cal.id), value: JSON.stringify(payload) });
-    } catch (e) {
-      if (alive.current) setErr((e as Error).message);
-    } finally {
-      if (alive.current) setLoading(false);
+      const { value } = await Preferences.get({ key: cacheKey() });
+      if (!value) return null;
+      const c = JSON.parse(value) as Cache;
+      if (c.v !== CACHE_V || !c.slots?.length || !c.calendar) return null;
+      setCalendar(c.calendar);
+      setSlots(c.slots);
+      setNodes(c.nodes || []);
+      setWeeks(new Map(Object.entries(c.weeks || {})));
+      setWeek(weekOf(c.calendar));
+      return c;
+    } catch {
+      return null;
     }
   }, []);
+
+  /**
+   * 拉数据。
+   *
+   * 顺序很关键：**先读本机、再联网**。
+   * 以前是反过来的——先 await 一次校历请求，拿到 calendarId 才能查缓存，
+   * 所以哪怕缓存就在本地，进页面也要先等一次网络。现在缓存 key 固定，
+   * 冷启动瞬间就能画出整张课表。
+   *
+   * 而且缓存够新就**完全不联网**：课表一学期只变几次，每次进页面都去
+   * 教务处遍历二十周（十几秒）纯属浪费流量和电。只有缓存超过
+   * AUTO_REFRESH_MS、或者用户手动点刷新，才真的去拉。
+   */
+  const load = useCallback(
+    async (force = false) => {
+      setErr('');
+      setProgress('');
+
+      const cached = await applyCache();
+      if (!alive.current) return;
+
+      const fresh = !!cached && Date.now() - cached.savedAt < AUTO_REFRESH_MS;
+      if (cached) {
+        setLoading(false);
+        setStale(!fresh);
+        // 缓存还新鲜、也不是用户主动刷新 —— 直接用本机的，一次请求都不发
+        if (fresh && !force) return;
+      } else {
+        // 没有缓存才显示整页加载态
+        setLoading(true);
+      }
+
+      try {
+        const cal = await loadCalendar();
+        if (!alive.current) return;
+        setCalendar(cal);
+        setWeek((w) => {
+          // 用户手动翻到别的周时不要把他拽回来
+          if (force || !cached) return weekOf(cal);
+          return w;
+        });
+
+        const [nd, full] = await Promise.all([
+          loadNodes(cal.id),
+          loadTimetable(cal.id, cal.weekNum, (done, total) => {
+            if (alive.current) setProgress(`${done}/${total} 周`);
+          }),
+        ]);
+        if (!alive.current) return;
+        setNodes(nd);
+        setSlots(full.slots);
+        setWeeks(full.weeks);
+        setStale(false);
+
+        const payload: Cache = {
+          v: CACHE_V,
+          calendarId: cal.id,
+          savedAt: Date.now(),
+          slots: full.slots,
+          weeks: Object.fromEntries(full.weeks),
+          nodes: nd,
+          calendar: cal,
+        };
+        await Preferences.set({ key: cacheKey(), value: JSON.stringify(payload) });
+      } catch (e) {
+        if (!alive.current) return;
+        // 有缓存就别把页面打成错误页：课表是「这周在哪上课」，
+        // 旧一周的课表也比空白有用。
+        if (cached) setStale(true);
+        else setErr((e as Error).message);
+      } finally {
+        if (alive.current) {
+          setLoading(false);
+          setProgress('');
+        }
+      }
+    },
+    [applyCache]
+  );
 
   const [hasSession, setHasSession] = useState<boolean | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -290,7 +354,13 @@ export default function TimetableView() {
   }, [visible]);
 
   const totalWeeks = calendar?.weekNum || 20;
-  const isThisWeek = calendar?.currentWeek === week;
+  /**
+   * 「本周」一律现算，不信校历里那个 currentWeek。
+   * 缓存可能存了好几天，currentWeek 会停在缓存那一刻 —— 学生隔周打开，
+   * 标着「本周」的其实是上周。
+   */
+  const thisWeek = useMemo(() => (calendar ? weekOf(calendar) : 1), [calendar]);
+  const isThisWeek = thisWeek === week;
 
   /** 这一周的周一（教务处给了第 1 周周一的毫秒时间戳） */
   const weekDays = useMemo(() => {
@@ -384,8 +454,8 @@ export default function TimetableView() {
           <div className="tt-title">
             <span className="tt-week">第 {week} 周</span>
             {!isThisWeek && <span className="tt-tag">非本周</span>}
-            {calendar && week !== calendar.currentWeek && (
-              <button className="tt-back" onClick={() => setWeek(calendar.currentWeek)}>
+            {calendar && week !== thisWeek && (
+              <button className="tt-back" onClick={() => setWeek(thisWeek)}>
                 回到本周
               </button>
             )}

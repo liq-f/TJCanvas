@@ -17,7 +17,7 @@ import type {
 } from './api';
 import { buildDemo } from './demo';
 import { clearJwSession } from './jwApi';
-import { isDone } from './format';
+import { needsAction } from './format';
 import { CANVAS_ORIGIN, tjAuth, type CookieMap } from './tjAuth';
 
 export const CANVAS_BASE = 'https://canvas.tongji.edu.cn';
@@ -148,6 +148,8 @@ async function setUser(u: CanvasUser | null): Promise<void> {
 
 export class CanvasError extends Error {
   status: number;
+  /** 业务错误码，界面靠它分辨「令牌失效」和「设备已被占用」 */
+  code?: string;
   constructor(message: string, status = 0) {
     super(message);
     this.status = status;
@@ -187,17 +189,58 @@ function buildQuery(params: FetchOpts['params']): string {
 }
 
 async function rawGet(url: string, auth: { token?: string | null; cookie?: string }): Promise<{ status: number; data: unknown; headers: Record<string, string> }> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
-  else if (auth.cookie) headers.Cookie = auth.cookie;
-  else throw new CanvasError('还没有登录，请先用学号密码登录。', 401);
+  return rawSend('GET', url, auth);
+}
 
-  const res = await CapacitorHttp.get({
-    url,
-    headers,
-    connectTimeout: 20000,
-    readTimeout: 30000,
-  });
+/**
+ * 从 Cookie 头里抠出 `_csrf_token`。
+ *
+ * Canvas 用 Cookie 鉴权时，`/api/` 请求只要 `in_app?` 为真就要过 CSRF 校验
+ * （见 RequestForgeryProtection#verified_request?）。而 `_csrf_token` 这个
+ * cookie 本身就是「已掩码」的 token，服务端拿它跟自己比对必然相等，
+ * 所以直接原样放进 X-CSRF-Token 就能过。
+ * 用 Bearer token 的请求不走这条路（in_app? 为假，压根不校验）。
+ */
+function csrfFromCookie(cookie: string): string | null {
+  for (const part of cookie.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === '_csrf_token') {
+      const v = part.slice(i + 1).trim();
+      return v || null;
+    }
+  }
+  return null;
+}
+
+/** 发一个需要鉴权的请求。method 非 GET 时按需带 CSRF 头。 */
+async function rawSend(
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE',
+  url: string,
+  auth: { token?: string | null; cookie?: string },
+  body?: unknown,
+  extra?: Record<string, string>
+): Promise<{ status: number; data: unknown; headers: Record<string, string> }> {
+  const headers: Record<string, string> = { Accept: 'application/json', ...(extra || {}) };
+  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  else if (auth.cookie) {
+    headers.Cookie = auth.cookie;
+    // Cookie 鉴权 + 写请求必须自带 CSRF token，否则 422
+    if (method !== 'GET') {
+      const t = csrfFromCookie(auth.cookie);
+      if (t) headers['X-CSRF-Token'] = t;
+    }
+  } else throw new CanvasError('还没有登录，请先用学号密码登录。', 401);
+
+  const opts = { url, headers, connectTimeout: 20000, readTimeout: 30000 };
+  const res =
+    method === 'GET'
+      ? await CapacitorHttp.get(opts)
+      : method === 'PUT'
+      ? await CapacitorHttp.put({ ...opts, data: body })
+      : method === 'POST'
+      ? await CapacitorHttp.post({ ...opts, data: body })
+      : await CapacitorHttp.request({ ...opts, method: 'DELETE', data: body });
   if (res.status >= 400) throw authError(res.status);
   return res;
 }
@@ -270,6 +313,8 @@ type RawAssignment = {
   html_url?: string;
   description?: string;
   has_submitted_submissions?: boolean;
+  /** 两个来源都没取到这条作业的提交状态（见 Assignment.submission_unknown） */
+  submission_unknown?: boolean;
   submission?: {
     workflow_state?: string;
     score?: number | null;
@@ -290,42 +335,104 @@ type RawSubmission = {
 /**
  * 拉取「我」在这门课下的全部提交记录。
  *
- * 为什么不用 `assignments?include[]=submission`：
- * 那个 include 返回的 submission 在部分课程/助教视角下是**第一个学生**的提交，
- * 而 `has_submitted_submissions` 更是「全班有没有人交过」。
- * 只有 /students/submissions?student_ids[]=self 是确定属于当前用户的。
+ * 参数用数字 user id 而不是 `self`：Canvas 的 `Api.map_ids` → `sis_parse_id`
+ * 只认数字 / SIS id / uuid，`"self"` 会返回 [nil, nil] 被静默丢掉（等于没传，
+ * 服务端再补成当前用户）。传数字 id 语义明确，也不会因为某些版本的
+ * self 路由 404 而失败。
+ *
+ * 返回值带 `ok`：失败时调用方必须知道「没取到」，而不是把空 map 当成
+ * 「一条提交都没有」。这两件事在界面上是完全不同的说法。
  */
-async function fetchMySubmissions(courseId: number | string): Promise<Record<string, RawSubmission>> {
+type SubmissionsResult = { map: Record<string, RawSubmission>; ok: boolean };
+
+async function fetchMySubmissions(courseId: number | string): Promise<SubmissionsResult> {
+  const me = await getUser();
+  // 没有数字 id 就别调了：这个接口要求至少给一个 student id，
+  // 传 `self` 会被 sis_parse_id 解析成 nil 丢掉，服务端当成「没传」直接 400。
+  if (!me?.id) return { map: {}, ok: false };
+
+  let failed = false;
   const rows = await canvasGet<RawSubmission[]>(`/api/v1/courses/${courseId}/students/submissions`, {
-    params: { 'student_ids[]': 'self', per_page: 100 },
+    params: { per_page: 100, 'student_ids[]': me.id },
     paginate: true,
     maxPages: 6,
-  }).catch(() => [] as RawSubmission[]);
+  }).catch((e) => {
+    // 不要静默吞掉：这个接口挂了还有 include[]=submission 兜底，
+    // 但留一行日志，下次「全是未提交」时能一眼看出是哪条路断了。
+    failed = true;
+    console.warn('[济课] 拉取提交记录失败，改用 assignments 的 include 兜底', courseId, e);
+    return [] as RawSubmission[];
+  });
 
   const map: Record<string, RawSubmission> = {};
   for (const s of rows || []) {
     if (s && s.assignment_id != null) map[String(s.assignment_id)] = s;
   }
-  return map;
+  return { map, ok: !failed };
 }
 
-function mergeSubmissions(list: RawAssignment[], mine: Record<string, RawSubmission>): RawAssignment[] {
+/** 提交状态的新旧程度：已交/已批改 > 未交 */
+function stateRank(s?: { workflow_state?: string; submitted_at?: string | null } | null): number {
+  if (!s) return -1;
+  const w = s.workflow_state;
+  if (w === 'graded') return 3;
+  if (w === 'submitted' || w === 'pending_review') return 2;
+  if (s.submitted_at) return 2;
+  return w ? 1 : 0;
+}
+
+/** 从两份提交记录里挑状态更靠后的那份，分数取有值的一边 */
+function pickSubmission(
+  a?: { workflow_state?: string; score?: number | null; submitted_at?: string | null; graded_at?: string | null } | null,
+  b?: RawSubmission | null
+): RawSubmission | null {
+  const best = stateRank(b) > stateRank(a) ? b : a;
+  if (!best) return null;
+  const score = b && b.score != null ? b.score : a?.score ?? null;
+  return {
+    assignment_id: 0,
+    workflow_state: best.workflow_state,
+    score,
+    submitted_at: best.submitted_at ?? null,
+    graded_at: (b && b.graded_at) || a?.graded_at || null,
+  };
+}
+
+/**
+ * 合并两个来源的提交状态。
+ *
+ * `include[]=submission`（Canvas 文档明确写的是「当前用户自己的提交」）和
+ * `/students/submissions` 各自都可能拿到、也都可能漏掉某条作业，
+ * 所以取「更靠后」的那个状态，而不是谁覆盖谁。
+ *
+ * `includeOk` 告诉我们 assignments 这一路本身有没有成功：
+ * - 成功：include 里没有 submission，就是**真的没交**，可以放心说「未提交」；
+ * - 失败：我们根本不知道交没交，标 submission_unknown，界面显示「状态未知」。
+ *   这一条是修「明明交了却显示未交」的关键——之前失败会被 .catch 成空数组，
+ *   然后悄悄当成「没交」，等于拿假消息糊弄用户。
+ */
+function mergeSubmissions(
+  list: RawAssignment[],
+  mine: SubmissionsResult,
+  includeOk: boolean
+): RawAssignment[] {
   return list.map((a) => {
-    const s = mine[String(a.id)];
-    // 以「我的提交」为准；拿不到就退回 include 里的 submission
-    if (s) {
-      return {
-        ...a,
-        has_submitted_submissions: undefined,
-        submission: {
-          workflow_state: s.workflow_state,
-          score: s.score ?? null,
-          submitted_at: s.submitted_at ?? null,
-          graded_at: s.graded_at ?? null,
-        },
-      };
-    }
-    return { ...a, has_submitted_submissions: undefined };
+    const s = pickSubmission(a.submission, mine.map[String(a.id)]);
+    // 两个来源都成功、都查无此提交 → 确定未交
+    const unknown = !s && !includeOk && !mine.ok;
+    return {
+      ...a,
+      has_submitted_submissions: undefined,
+      submission_unknown: unknown,
+      submission: s
+        ? {
+            workflow_state: s.workflow_state,
+            score: s.score ?? null,
+            submitted_at: s.submitted_at ?? null,
+            graded_at: s.graded_at ?? null,
+          }
+        : null,
+    };
   });
 }
 
@@ -340,6 +447,7 @@ function normAssignment(a: RawAssignment): Assignment {
     html_url: a.html_url || '',
     description: a.description || '',
     has_submitted_submissions: false,
+    submission_unknown: a.submission_unknown,
     submission: a.submission
       ? {
           workflow_state: a.submission.workflow_state,
@@ -486,8 +594,9 @@ async function setSavedUsername(name: string | null): Promise<void> {
 export function computeStats(dash: Omit<Dashboard, 'stats' | 'generated_at'>): Dashboard['stats'] {
   const DAY = 86400_000;
   const t = Date.now();
-  // 已提交/已批改的作业不该再算进「逾期」「负载」，否则首页数字会虚高
-  const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
+  // 已提交/已批改的作业不该再算进「逾期」「负载」，否则首页数字会虚高。
+  // 状态未知的也不能算：没取到就是不知道，不能说人家逾期。
+  const withDue = dash.assignments.filter((a) => a.due_at && needsAction(a));
   const ms = (a: Assignment) => new Date(a.due_at as string).getTime();
 
   const upcoming = withDue.filter((a) => ms(a) > t - DAY).sort((a, b) => ms(a) - ms(b));
@@ -523,6 +632,31 @@ export function demoDashboard(): Dashboard {
 /** computeStats 接受不带 stats 的对象 */
 type NoStats = Omit<Dashboard, 'stats'>;
 
+/**
+ * 拉一门课的作业列表，并把「这一路成没成功」一起带出来。
+ *
+ * 之前是 `.catch(() => [])`，失败和「这门课真没作业」长得一模一样，
+ * 下游只能当成「没有作业」→ 界面上凭空多出一堆「未提交」。
+ * 现在失败会显式带上 ok:false，让 mergeSubmissions 能标「状态未知」。
+ */
+async function fetchAssignments(
+  courseId: number | string
+): Promise<{ list: RawAssignment[]; ok: boolean }> {
+  try {
+    const list = await canvasGet<RawAssignment[]>(`/api/v1/courses/${courseId}/assignments`, {
+      // include[]=submission 是 Canvas 文档里「当前用户自己的提交」，
+      // 和 /students/submissions 互为兜底：任一拿到就够。
+      params: { per_page: 100, 'include[]': 'submission' },
+      paginate: true,
+      maxPages: 4,
+    });
+    return { list: list || [], ok: true };
+  } catch (e) {
+    console.warn('[济课] 拉取作业列表失败', courseId, e);
+    return { list: [], ok: false };
+  }
+}
+
 async function buildLive(): Promise<Omit<Dashboard, 'stats' | 'generated_at'>> {
   const self = await canvasGet<CanvasUser>('/api/v1/users/self');
   const rawCourses = await canvasGet<RawCourse[]>('/api/v1/courses', {
@@ -536,15 +670,8 @@ async function buildLive(): Promise<Omit<Dashboard, 'stats' | 'generated_at'>> {
   const [assignLists, anns, enrollments] = await Promise.all([
     Promise.all(
       ids.map(async (id) => {
-        const [list, mine] = await Promise.all([
-          canvasGet<RawAssignment[]>(`/api/v1/courses/${id}/assignments`, {
-            params: { per_page: 100 },
-            paginate: true,
-            maxPages: 4,
-          }).catch(() => [] as RawAssignment[]),
-          fetchMySubmissions(id),
-        ]);
-        return mergeSubmissions(list, mine);
+        const [res, mine] = await Promise.all([fetchAssignments(id), fetchMySubmissions(id)]);
+        return mergeSubmissions(res.list, mine, res.ok);
       })
     ),
     ids.length
@@ -670,13 +797,9 @@ export async function loadCourse(id: string | number): Promise<{
     };
   }
 
-  const [courseRaw, rawAssignments, anns, files] = await Promise.all([
+  const [courseRaw, assignRes, anns, files] = await Promise.all([
     canvasGet<RawCourse>(`/api/v1/courses/${numericId}`).catch(() => null),
-    canvasGet<RawAssignment[]>(`/api/v1/courses/${numericId}/assignments`, {
-      params: { per_page: 100 },
-      paginate: true,
-      maxPages: 4,
-    }).catch(() => [] as RawAssignment[]),
+    fetchAssignments(numericId),
     canvasGet<Announcement[]>('/api/v1/announcements', {
       params: { 'context_codes[]': [`course_${numericId}`], per_page: 10 },
     }).catch(() => [] as Announcement[]),
@@ -691,7 +814,7 @@ export async function loadCourse(id: string | number): Promise<{
 
   return {
     course,
-    assignments: mergeSubmissions(rawAssignments || [], mine).map(normAssignment),
+    assignments: mergeSubmissions(assignRes.list, mine, assignRes.ok).map(normAssignment),
     announcements: (anns || []).map((a) => {
       const raw = a as unknown as {
         id: number;

@@ -20,13 +20,68 @@ export function isOverdue(due: string | null): boolean {
 /**
  * 判断「我」是否已提交。
  *
- * 只看 submission.workflow_state，**绝对不要**看 has_submitted_submissions ——
+ * 只看「我的 submission」，**绝对不要**看 has_submitted_submissions ——
  * 那个字段的语义是「这门作业有没有任何学生提交过」（教师视角），
  * 用它会导致：别人交了我没交也显示已提交、我自己交了的反而显示未交。
+ *
+ * workflow_state 之外还认 submitted_at：Canvas 里有一类情况是提交记录已经
+ * 落库（submitted_at 有值）但状态还没从 unsubmitted 翻过来 —— 比如教师改了
+ * 作业的提交类型、或者小组作业由别人代交、又或者重交窗口关闭后状态被回写。
+ * 只要 submitted_at 有值，这份作业客观上就是交过的，不该显示成「未提交」。
  */
-export function isDone(a: { submission?: { workflow_state?: string } | null }): boolean {
-  const w = a.submission?.workflow_state;
-  return w === 'submitted' || w === 'graded' || w === 'pending_review';
+export function isDone(a: {
+  submission?: { workflow_state?: string; submitted_at?: string | null } | null;
+}): boolean {
+  const s = a.submission;
+  if (!s) return false;
+  const w = s.workflow_state;
+  if (w === 'submitted' || w === 'graded' || w === 'pending_review') return true;
+  // 状态没翻过来但确实交了
+  return Boolean(s.submitted_at);
+}
+
+/**
+ * 提交状态是不是「没取到」。
+ *
+ * 取数失败时不能退化成「未提交」——那是在拿假消息糊弄用户。
+ * 这类作业一律显示「状态未知」，并且不计入逾期/未交统计。
+ */
+export function isSubmissionUnknown(a: { submission_unknown?: boolean }): boolean {
+  return Boolean(a.submission_unknown);
+}
+
+/** 界面上该显示的提交状态文案，全站共用一处，避免各页各说各话 */
+export type SubmitState = 'graded' | 'submitted' | 'missing' | 'unknown';
+
+export function submitState(a: {
+  submission_unknown?: boolean;
+  submission?: { workflow_state?: string; submitted_at?: string | null } | null;
+}): SubmitState {
+  if (isSubmissionUnknown(a)) return 'unknown';
+  if (a.submission?.workflow_state === 'graded') return 'graded';
+  if (isDone(a)) return 'submitted';
+  return 'missing';
+}
+
+export const SUBMIT_LABEL: Record<SubmitState, string> = {
+  graded: '已批改',
+  submitted: '已提交',
+  missing: '未提交',
+  unknown: '状态未知',
+};
+
+/**
+ * 是不是「真的还需要我去交」。
+ *
+ * 逾期数、待办数、周视图、课程速览的「N 个待交」全部必须走这个函数，
+ * 而不是 `!isDone(a)`：状态未知的作业我们根本不知道交没交，
+ * 把它算进「欠交」就是在报假警——一次网络抖动能让首页红点凭空多出十几条。
+ */
+export function needsAction(a: {
+  submission_unknown?: boolean;
+  submission?: { workflow_state?: string; submitted_at?: string | null } | null;
+}): boolean {
+  return !isSubmissionUnknown(a) && !isDone(a);
 }
 
 /** 人性化倒计时：3天5小时 / 5小时12分 / 已逾期2天 */
@@ -271,4 +326,24 @@ export function softPair(hex: string): { bg: string; fg: string } {
     bg: `hsl(${h} ${sat}% ${bgL}%)`,
     fg: `hsl(${h} ${Math.min(64, sat + 6)}% 26%)`,
   };
+}
+
+/**
+ * 把任意「可能是对象」的字段安全地变成可渲染字符串。
+ *
+ * 起因：/api/course/:id 曾直接把 Canvas 原始课程丢给前端，term 是
+ * {id,name,start_at,end_at,...} 对象，被 React 当子节点渲染 →
+ * "Objects are not valid as a React child"（error #31）→ 整页白屏。
+ * 后端已修，但渲染层不该因为一个字段的类型意外就整页崩掉。
+ */
+export function textOf(v: unknown, key = 'name'): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o[key] === 'string') return o[key] as string;
+    if (typeof o.name === 'string') return o.name;
+  }
+  return '';
 }

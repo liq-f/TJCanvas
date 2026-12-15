@@ -8,7 +8,7 @@
 import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { Assignment, Course } from '../lib/api';
-import { courseColor, isDone, splitCourseName } from '../lib/format';
+import { courseColor, needsAction, splitCourseName } from '../lib/format';
 
 const DOW = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -60,7 +60,7 @@ export default function WeekBoard({
     // 按天归组（只保留未完成且有截止时间的）
     const byDay = new Map<string, Assignment[]>();
     for (const a of assignments) {
-      if (!a.due_at || isDone(a)) continue;
+      if (!a.due_at || !needsAction(a)) continue;
       const d = new Date(a.due_at);
       if (Number.isNaN(d.getTime())) continue;
       const k = dayKey(d);

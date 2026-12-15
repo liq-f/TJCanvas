@@ -5,10 +5,19 @@ import { buildDemo } from './demo.js';
 const DAY = 86400_000;
 
 /** 归一化 Canvas 课程对象 */
-/** 已提交/已批改的作业（与前端 isDone 保持一致） */
+/** 已提交/已批改的作业（与前端 src/lib/format.ts 的 isDone 保持一致） */
 function isDone(a) {
-  const ws = a && a.submission && a.submission.workflow_state;
-  return ws === 'submitted' || ws === 'graded' || ws === 'pending_review';
+  const s = a && a.submission;
+  if (!s) return false;
+  const ws = s.workflow_state;
+  if (ws === 'submitted' || ws === 'graded' || ws === 'pending_review') return true;
+  // 状态没翻过来但确实交了：submitted_at 有值就说明这份作业交过
+  return Boolean(s.submitted_at);
+}
+
+/** 状态未知的作业不计入任何「欠交」统计（与前端 needsAction 一致） */
+function needsAction(a) {
+  return !a.submission_unknown && !isDone(a);
 }
 
 function normCourse(c) {
@@ -38,6 +47,7 @@ function normAssignment(a) {
     html_url: a.html_url,
     description: a.description || '',
     has_submitted_submissions: Boolean(a.has_submitted_submissions),
+    submission_unknown: Boolean(a.submission_unknown),
     submission:
       a.submission && typeof a.submission === 'object'
         ? {
@@ -59,9 +69,14 @@ async function buildLive() {
   const activeIds = courses.map((c) => c.id);
 
   const [assignLists, anns, missing, todo] = await Promise.all([
+    // 带 ok 标记：拉失败和「这门课没作业」必须能区分，否则界面上会凭空多出
+    // 一堆「未提交」。失败的课整批标 submission_unknown。
     Promise.all(
       activeIds.map((id) =>
-        api.assignments(id).catch(() => [])
+        api.assignments(id).then(
+          (list) => ({ id, list: list || [], ok: true }),
+          () => ({ id, list: [], ok: false })
+        )
       )
     ),
     api.announcements(activeIds).catch(() => []),
@@ -69,7 +84,11 @@ async function buildLive() {
     api.todo().catch(() => []),
   ]);
 
-  const assignments = assignLists.flat().map(normAssignment);
+  const assignments = assignLists.flatMap((r) =>
+    (r.list || []).map((a) =>
+      normAssignment(r.ok ? a : { ...a, submission_unknown: !a.submission })
+    )
+  );
 
   // 成绩：逐门课取 enrollment
   const grades = {};
@@ -125,6 +144,8 @@ async function buildLive() {
 }
 
 /** 主聚合：真实数据优先，未登录时回落到演示数据 */
+export { normCourse, normAssignment };
+
 export async function buildDashboard() {
   const cfg = getConfig();
   if (cfg.mode === 'none') {
@@ -151,7 +172,7 @@ export async function buildDashboard() {
 /** 统计信息：DDL 分布、周负载 */
 export function computeStats(dash) {
   const t = Date.now();
-  const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
+  const withDue = dash.assignments.filter((a) => a.due_at && needsAction(a));
   const upcoming = withDue
     .filter((a) => new Date(a.due_at).getTime() > t - DAY)
     .sort((a, b) => new Date(a.due_at) - new Date(b.due_at));

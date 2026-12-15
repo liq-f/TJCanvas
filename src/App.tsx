@@ -14,7 +14,7 @@ import {
   Info,
 } from 'lucide-react';
 import { api, type AppConfig, type Assignment, type Dashboard } from './lib/api';
-import { isDone, registerCourseColors } from './lib/format';
+import { needsAction, registerCourseColors } from './lib/format';
 import { applyTheme } from './lib/theme';
 import HomeView from './views/HomeView';
 import CoursesView from './views/CoursesView';
@@ -199,7 +199,7 @@ export default function App() {
   const overdue = useMemo(
     () =>
       (dash?.assignments || []).filter(
-        (a) => a.due_at && new Date(a.due_at).getTime() < Date.now() && !isDone(a)
+        (a) => a.due_at && new Date(a.due_at).getTime() < Date.now() && needsAction(a)
       ).length,
     [dash]
   );
@@ -482,6 +482,9 @@ export default function App() {
           onClose={() => setShowLogin(false)}
           onDone={() => {
             setShowLogin(false);
+            // 通知设备闸门复查：冷启动时闸门因为「还没登录」放行了，
+            // 现在登录成功，得补做一次绑定检查，否则绑定永远不生效。
+            window.dispatchEvent(new Event('tj:login'));
             void load();
           }}
           mode={config?.mode || 'none'}

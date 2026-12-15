@@ -17,6 +17,7 @@ import {
 import type { AppConfig } from '../lib/api';
 import { api } from '../lib/api';
 import { isNative } from '../lib/platform';
+import { releaseDevice } from '../lib/device';
 import { jwStatus, loginJw, logoutJw } from '../lib/jwClient';
 import { DEFAULT_PALETTE, PALETTES } from '../lib/theme';
 import { APP_VERSION_NAME, checkUpdate, type UpdateInfo } from '../lib/update';
@@ -113,6 +114,9 @@ export default function SettingsView({
   }
 
   async function logout() {
+    // 先把这个设备的绑定从云端摘掉再退登录：不摘的话名额一直被占着，
+    // 同学退出登录后在别的手机上还是会被拦。
+    await releaseDevice().catch(() => undefined);
     await api.logout();
     onChanged();
   }

@@ -8,8 +8,8 @@ import {
   fmtDay,
   fmtTime,
   humanize,
-  isDone,
   msLeft,
+  needsAction,
   relTime,
   splitCourseName,
   urgency,
@@ -36,7 +36,7 @@ export default function HomeView({
 
   const { focus, upcoming } = useMemo(() => {
     const now = Date.now();
-    const withDue = dash.assignments.filter((a) => a.due_at && !isDone(a));
+    const withDue = dash.assignments.filter((a) => a.due_at && needsAction(a));
     const sorted = [...withDue].sort(
       (a, b) => new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime()
     );
@@ -155,7 +155,7 @@ export default function HomeView({
             </div>
             {dash.courses.slice(0, 6).map((c) => {
               const n = dash.assignments.filter(
-                (a) => String(a.course_id) === String(c.id) && !isDone(a)
+                (a) => String(a.course_id) === String(c.id) && needsAction(a)
               ).length;
               return (
                 <button key={c.id} className="mini-course" onClick={() => onCourse(String(c.id))}>

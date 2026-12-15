@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { Assignment, Course, Dashboard } from '../lib/api';
 import { DueChip } from '../components/Ddl';
-import { courseColor, fmtDay, fmtTime, isDone, relTime, splitCourseName } from '../lib/format';
+import { courseColor, fmtDay, fmtTime, humanize, isDone, isSubmissionUnknown, msLeft, relTime, splitCourseName, submitState, SUBMIT_LABEL } from '../lib/format';
 import { htmlToText, sanitizeHtml } from '../lib/sanitize';
 import { isNative } from '../lib/platform';
 import { tjAuth } from '../lib/tjAuth';
@@ -148,7 +148,18 @@ export default function AssignmentModal({
           }}
         >
           <Info icon={<CalendarClock size={13} />} label="截止时间">
-            {d ? `${fmtDay(d)} ${fmtTime(d)}` : '无截止'}
+            {d ? (
+              <>
+                {fmtDay(d)} {fmtTime(d)}
+                {!isDone(a) && !isSubmissionUnknown(a) && msLeft(a.due_at) !== null && (
+                  <span className="subtle" style={{ marginLeft: 6, fontSize: 11 }}>
+                    {msLeft(a.due_at)! < 0 ? '已逾期' : `剩 ${humanize(msLeft(a.due_at)!)}`}
+                  </span>
+                )}
+              </>
+            ) : (
+              '无截止'
+            )}
           </Info>
           <Info icon={<Award size={13} />} label="满分">
             {a.points_possible ?? '—'}
@@ -163,18 +174,17 @@ export default function AssignmentModal({
               : '未指定'}
           </Info>
           <Info icon={<BookOpen size={13} />} label="状态">
-            {isDone(a) ? '已提交' : '待提交'}
+            {SUBMIT_LABEL[submitState(a)]}
           </Info>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          <DueChip due={a.due_at} done={isDone(a)} />
-          {a.submission?.score != null && (
+        {a.submission?.score != null && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
             <span className="pill" data-tone="ok">
               得分 {a.submission.score}
             </span>
-          )}
-        </div>
+          </div>
+        )}
 
         <div className="assign-body-wrap">
           <div className="assign-body-head">

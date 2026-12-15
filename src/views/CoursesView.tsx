@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowRight, BookOpen, User, Clock3 } from 'lucide-react';
 import type { Course, Dashboard } from '../lib/api';
-import { courseColor, isDone, msLeft, splitCourseName, urgency } from '../lib/format';
+import { courseColor, needsAction, msLeft, splitCourseName, textOf, urgency } from '../lib/format';
 
 export default function CoursesView({
   dash,
@@ -19,7 +19,7 @@ export default function CoursesView({
     >();
     for (const c of dash.courses) {
       const list = dash.assignments
-        .filter((a) => String(a.course_id) === String(c.id) && !isDone(a))
+        .filter((a) => String(a.course_id) === String(c.id) && needsAction(a))
         .sort((x, y) => {
           const dx = x.due_at ? new Date(x.due_at).getTime() : Infinity;
           const dy = y.due_at ? new Date(y.due_at).getTime() : Infinity;
@@ -60,7 +60,7 @@ export default function CoursesView({
               onClick={() => onOpen(String(c.id))}
             >
               <div className="course-code">
-                <span>{nm.code || c.term || ''}</span>
+                <span>{nm.code || textOf(c.term)}</span>
                 {meta && meta.open > 0 && (
                   <span className="pill" data-tone="warn" style={{ height: 20, fontSize: 10.5 }}>
                     {meta.open} 项待办
@@ -77,7 +77,7 @@ export default function CoursesView({
                     </>
                   )}
                   {c.credits ? `${c.teacher ? ' · ' : ''}${c.credits} 学分` : ''}
-                  {!c.teacher && !c.credits ? c.term : ''}
+                  {!c.teacher && !c.credits ? textOf(c.term) : ''}
                 </div>
               )}
 

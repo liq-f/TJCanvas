@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { Clock, AlertTriangle, Check } from 'lucide-react';
+import { Clock, AlertTriangle, Check, HelpCircle } from 'lucide-react';
 import type { Assignment, Course } from '../lib/api';
 import {
   courseColor,
   fmtDateTime,
   humanize,
   isDone,
+  isSubmissionUnknown,
   msLeft,
   urgency,
   urgencyLabel,
@@ -13,20 +14,55 @@ import {
   splitCourseName,
 } from '../lib/format';
 
-export function DueChip({ due, done }: { due: string | null; done?: boolean }) {
+export function DueChip({
+  due,
+  done,
+  graded,
+  unknown,
+  types,
+}: {
+  due: string | null;
+  done?: boolean;
+  /** 已批改。和「已提交」是两种状态：批改完说明这条已经彻底结束了 */
+  graded?: boolean;
+  unknown?: boolean;
+  /** submission_types，用来识别「不需要提交」的作业（公告栏、无需提交） */
+  types?: string[];
+}) {
   const u = urgency(due);
   const ms = msLeft(due);
-  if (done) {
+  // 取数失败时不许猜：既不说「已提交」也不说「逾期」。
+  // 逾期和剩余时间都是基于「你还没交」推出来的，状态未知时这些结论都不成立。
+  if (unknown) {
     return (
-      <span className="due-chip" data-u="done">
-        <Check size={11} /> 已提交
+      <span className="due-chip" data-u="none">
+        <HelpCircle size={11} /> 状态未知
       </span>
     );
   }
-  if (ms === null) {
+  if (done) {
+    // 批改过的作业不该和「交了还没批」混为一谈：前者彻底结束，
+    // 后者可能还要等成绩、可能被打回重交。
+    return (
+      <span className="due-chip" data-u="done">
+        <Check size={11} /> {graded ? '已批改' : '已提交'}
+      </span>
+    );
+  }
+  // 有些作业压根不用交（not_graded / none），别催人交
+  if (types && types.length && types.every((t) => t === 'none' || t === 'not_graded')) {
     return (
       <span className="due-chip" data-u="none">
-        无截止
+        无需提交
+      </span>
+    );
+  }
+  // 没截止日期 ≠ 没事发生。之前这里写「无截止」，把「未提交」这个更重要的
+  // 信息盖掉了——光学那五条没设截止的作业全都交不了，界面上却只显示「无截止」。
+  if (ms === null) {
+    return (
+      <span className="due-chip" data-u="overdue">
+        <AlertTriangle size={11} /> 未提交
       </span>
     );
   }
@@ -95,7 +131,13 @@ export function DdlItem({
         >
           {fmtDateTime(a.due_at)}
         </span>
-        <DueChip due={a.due_at} done={done} />
+        <DueChip
+          due={a.due_at}
+          done={done}
+          graded={a.submission?.workflow_state === 'graded'}
+          unknown={isSubmissionUnknown(a)}
+          types={a.submission_types}
+        />
       </span>
     </button>
   );

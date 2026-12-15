@@ -2005,6 +2005,34 @@ a {
    modal
    ============================================================ */
 
+/**
+ * 设备核对的「顶部提示」。
+ *
+ * 刻意不是遮罩：冷启动没有放行快照时，界面照常渲染，只在最上面说一声
+ * 还在核对。做成一颗贴着顶端的小胶囊而不是通栏，是为了不把页头压住 ——
+ * 让人一进来就看见课表，是这条提示存在的理由。它只活几百毫秒，
+ * 所以 `pointer-events: none`，绝不抢点击。
+ */
+.gate-bar {
+  position: fixed;
+  top: calc(6px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 11px;
+  color: var(--ink-3);
+  background: var(--bg-elev);
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  box-shadow: var(--shadow-1);
+  animation: fade 0.16s var(--ease);
+  pointer-events: none;
+}
+
 .overlay {
   position: fixed;
   inset: 0;

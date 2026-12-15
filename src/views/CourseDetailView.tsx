@@ -19,7 +19,7 @@ import {
 import type { Announcement, Assignment, Course, Dashboard, SignRecord } from '../lib/api';
 import { api, SIGN_STATE_LABEL } from '../lib/api';
 import { DdlGroups } from '../components/Ddl';
-import { courseColor, fmtBytes, fmtDay, fmtTime, relTime, splitCourseName } from '../lib/format';
+import { courseColor, fmtBytes, fmtDay, fmtTime, isDone, isSubmissionUnknown, relTime, splitCourseName, textOf } from '../lib/format';
 
 type Detail = {
   course: Course;
@@ -163,7 +163,7 @@ export default function CourseDetailView({
               <CalendarDays size={12} /> {c.schedule}
             </span>
           )}
-          {c.term && <span>{c.term}</span>}
+          {textOf(c.term) && <span>{textOf(c.term)}</span>}
         </div>
       </div>
 
@@ -452,11 +452,14 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
   const avg = graded.length ? got / graded.length : 0;
   const pct = hasPossible ? (got / possible) * 100 : avg;
 
+  // 「待批改」= 交了但还没出分。判据必须和表格、首页共用 isDone，
+  // 否则会出现「表格写待批改、侧栏计数却把它算成未提交」的自相矛盾。
   const pending = assignments.filter(
-    (a) =>
-      a.submission?.workflow_state === 'submitted' ||
-      a.submission?.workflow_state === 'pending_review'
+    (a) => isDone(a) && a.submission?.workflow_state !== 'graded'
   );
+  // 状态未知的不计入「未提交」：没取到就说没取到，不能凭空算成欠交。
+  const unknown = assignments.filter(isSubmissionUnknown).length;
+  const missing = assignments.filter((a) => !isDone(a) && !isSubmissionUnknown(a)).length;
 
   if (!assignments.length) {
     return (
@@ -504,18 +507,14 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
           </div>
           <div className="score-side-row">
             <span>未提交</span>
-            <strong>
-              {
-                assignments.filter(
-                  (a) =>
-                    !a.submission ||
-                    !['submitted', 'graded', 'pending_review'].includes(
-                      a.submission.workflow_state || ''
-                    )
-                ).length
-              }
-            </strong>
+            <strong>{missing}</strong>
           </div>
+          {unknown > 0 && (
+            <div className="score-side-row">
+              <span title="取数失败，无法判断是否已提交">状态未知</span>
+              <strong>{unknown}</strong>
+            </div>
+          )}
           <div className="score-side-row">
             <span>作业总数</span>
             <strong>{assignments.length}</strong>
@@ -567,10 +566,16 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
               .map((a) => {
                 const sc = a.submission?.score;
                 const state = a.submission?.workflow_state;
+                // 别只看 workflow_state：有些提交状态没翻过来（老师改过提交类型、
+                // 小组作业由组员代交、重交窗口关闭后状态被回写），但 submitted_at
+                // 有值。这里和首页共用 isDone，避免同一个作业两个页面说法不一样。
+                const done = isDone(a);
                 const label =
                   state === 'graded'
                     ? '已批改'
-                    : state === 'submitted' || state === 'pending_review'
+                    : isSubmissionUnknown(a)
+                    ? '状态未知'
+                    : done
                     ? '待批改'
                     : '未提交';
                 return (
@@ -600,8 +605,7 @@ function ScoreTab({ assignments }: { assignments: Assignment[] }) {
                     <td>
                       <span className="pill" data-tone={state === 'graded' ? 'ok' : label === '未提交' ? 'warn' : undefined}>
                         {label}
-                      </span>
-                    </td>
+                      </span>                    </td>
                   </tr>
                 );
               })}

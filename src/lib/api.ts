@@ -46,6 +46,14 @@ export type Assignment = {
   html_url?: string;
   description?: string;
   has_submitted_submissions?: boolean;
+  /**
+   * 两个取数来源（assignments?include[]=submission 和 /students/submissions）
+   * 都失败/都没给出这条作业的提交记录时为 true。
+   *
+   * 这时界面必须说「状态未知」，不能默认当成「未提交」——
+   * 否则一次网络抖动就会把交过的作业全标成未交，用户看到的就是假消息。
+   */
+  submission_unknown?: boolean;
   submission?: {
     workflow_state?: string;
     score?: number | null;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getConfig, publicConfig, saveConfig } from './store.js';
 import { startCookieLogin, getLoginState, loginWithToken, logout } from './login.js';
-import { buildDashboard, computeStats } from './aggregate.js';
+import { buildDashboard, computeStats, normCourse, normAssignment } from './aggregate.js';
 import { api, cacheClear, authHeaders } from './canvas.js';
 import { jw, jwStatus, clearJwSession, fromSemester, fromWeekly, notices, noticeDetail } from './jw.js';
 import { startJwLogin, getJwLoginState } from './login.js';
@@ -188,7 +188,16 @@ app.get(
       api.modules(id).catch(() => []),
       api.discussions(id).catch(() => []),
     ]);
-    res.json({ course, assignments, announcements, files, modules, discussions });
+    // 必须归一化：Canvas 原始对象里 term 是 {id,name,start_at,...}，
+    // 直接丢给前端会被当成 React 子节点渲染 → error #31 整页白屏。
+    res.json({
+      course: course ? normCourse(course) : null,
+      assignments: (assignments || []).map(normAssignment),
+      announcements,
+      files,
+      modules,
+      discussions,
+    });
   })
 );
 
