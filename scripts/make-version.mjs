@@ -35,11 +35,30 @@ if (!body && fs.existsSync(notesFile)) {
   body = fs.readFileSync(notesFile, 'utf8').trim();
 }
 
+/**
+ * 发版闸门：release-channel.json 里的 stage / allow 会一起写进 version.json。
+ * 平时是 beta + 自己的 user_id，只有自己会收到提示；测完改成 stable 就全量放开。
+ */
+const channelFile = path.join(root, 'release-channel.json');
+let stage = 'stable';
+let allow = [];
+if (fs.existsSync(channelFile)) {
+  try {
+    const ch = JSON.parse(fs.readFileSync(channelFile, 'utf8'));
+    if (ch.stage === 'beta' || ch.stage === 'stable') stage = ch.stage;
+    if (Array.isArray(ch.allow)) allow = ch.allow.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  } catch (e) {
+    console.error('release-channel.json 解析失败，按 stable 处理：', e.message);
+  }
+}
+
 const manifest = {
   versionCode: Number(codeM[1]),
   versionName: nameM[1],
   notes: body,
   publishedAt: new Date().toISOString(),
+  stage,
+  allow,
 };
 
 const text = JSON.stringify(manifest, null, 2) + '\n';
@@ -48,5 +67,8 @@ if (argv.includes('--print')) {
   process.stdout.write(text);
 } else {
   fs.writeFileSync(path.join(root, 'version.json'), text, 'utf8');
-  console.log(`version.json → ${manifest.versionName} (${manifest.versionCode})`);
+  console.log(
+    `version.json → ${manifest.versionName} (${manifest.versionCode}) · ${stage}` +
+      (stage === 'beta' ? ` · allow ${allow.join(',') || '空'}` : '')
+  );
 }

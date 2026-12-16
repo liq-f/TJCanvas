@@ -146,12 +146,69 @@ type Manifest = {
   versionName: string;
   notes?: string;
   publishedAt?: string;
+  /** 发版闸门，见 release-channel.json。老 manifest 没有这个字段，按 stable 处理 */
+  stage?: 'beta' | 'stable';
+  /** beta 阶段允许收到提示的 canvas user_id 白名单 */
+  allow?: number[];
 };
 
 function validManifest(x: unknown): Manifest | null {
   const m = x as Manifest;
   if (!m || typeof m.versionCode !== 'number' || m.versionCode <= 0) return null;
   return m;
+}
+
+/**
+ * 当前登录用户的 canvas id。
+ * 直接读 Preferences 里那份 `tj.user`（nativeApi.getUser 写的），
+ * 不 import nativeApi —— update.ts 会被启动路径加载，没必要为了一串数字拖进整个 HTTP 层。
+ */
+async function currentUserId(): Promise<number | null> {
+  try {
+    const { value } = await Preferences.get({ key: 'tj.user' });
+    if (!value) return null;
+    const u = JSON.parse(value) as { id?: number };
+    return typeof u?.id === 'number' && u.id > 0 ? u.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 这道闸门决定「要不要把新版告诉这个人」。
+ *
+ * - stable：谁问都说，正常全量
+ * - beta：只有 allow 里的 user_id 才说；未登录（拿不到 id）一律不说，
+ *   因为拿不到 id 就无法确认是不是测试者本人，宁可静默。
+ */
+async function allowedToSee(man: Manifest): Promise<boolean> {
+  if ((man.stage ?? 'stable') !== 'beta') return true;
+  const allow = Array.isArray(man.allow) ? man.allow : [];
+  if (!allow.length) return false;
+  const me = await currentUserId();
+  return me !== null && allow.includes(me);
+}
+
+/** 把两个来源的判定收成一处，免得 Release 和兜底分支写出两套逻辑 */
+async function judge(man: Manifest): Promise<Extract<UpdateCheck, { status: 'latest' | 'available' }>> {
+  if (man.versionCode <= APP_VERSION_CODE) {
+    return { status: 'latest', current: APP_VERSION_NAME };
+  }
+  if (!(await allowedToSee(man))) {
+    // 静默当作已是最新：不弹框、不解释，测试版对其他人完全隐形
+    return { status: 'latest', current: APP_VERSION_NAME };
+  }
+  return {
+    status: 'available',
+    info: {
+      versionCode: man.versionCode,
+      versionName: man.versionName,
+      notes: man.notes || '',
+      downloadUrl: '',
+      size: 0,
+      publishedAt: man.publishedAt || '',
+    },
+  };
 }
 
 /**
@@ -181,15 +238,12 @@ export async function checkUpdate(): Promise<UpdateCheck> {
       }
 
       if (man && apkAsset) {
-        if (man.versionCode <= APP_VERSION_CODE) {
-          return { status: 'latest', current: APP_VERSION_NAME };
-        }
+        const verdict = await judge(man);
+        if (verdict.status === 'latest') return verdict;
         return {
-          status: 'available',
+          ...verdict,
           info: {
-            versionCode: man.versionCode,
-            versionName: man.versionName || `1.0.${man.versionCode}`,
-            notes: man.notes || '',
+            ...verdict.info,
             downloadUrl: `https://api.github.com/repos/${OWNER}/${REPO}/releases/assets/${apkAsset.id}`,
             size: apkAsset.size,
             publishedAt: man.publishedAt || release.published_at || '',
@@ -203,15 +257,12 @@ export async function checkUpdate(): Promise<UpdateCheck> {
       try {
         const man = validManifest(await fetchJsonFromAsset(url));
         if (!man) continue;
-        if (man.versionCode <= APP_VERSION_CODE) {
-          return { status: 'latest', current: APP_VERSION_NAME };
-        }
+        const verdict = await judge(man);
+        if (verdict.status === 'latest') return verdict;
         return {
-          status: 'available',
+          ...verdict,
           info: {
-            versionCode: man.versionCode,
-            versionName: man.versionName,
-            notes: man.notes || '',
+            ...verdict.info,
             downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/latest/download/Jike.apk`,
             size: 0,
             publishedAt: man.publishedAt || '',

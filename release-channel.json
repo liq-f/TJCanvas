@@ -1,0 +1,7 @@
+{
+  "_readme": "发版闸门。stage=beta 时只有 allow 里的 canvas user_id 会收到更新提示；改成 stable 就全量放开。每次发版只需要改 stage，allow 永久保留。",
+  "stage": "beta",
+  "allow": [
+    381308
+  ]
+}
